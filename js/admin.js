@@ -191,7 +191,13 @@
       } else {
         const st = new Date(sess.started_at), end = new Date(st.getTime() + r.duration_min * 60000);
         const hm = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-        card.append(el('div', { class: 'notice good' }, `시험 진행 중 · ${hm(st)} 시작 → ${hm(end)} 종료 예정`));
+        state.endAt = end.getTime();
+        card.append(
+          el('div', { class: 'muted small' }, '반 전체 남은 시간'),
+          el('div', { class: 'pin-box', id: 'class-countdown', style: 'letter-spacing:.06em' }, '--:--'),
+          el('div', { class: 'notice good', id: 'class-countdown-note' }, `시험 진행 중 · ${hm(st)} 시작 → ${hm(end)} 종료`),
+          el('div', { class: 'small muted' }, '시간 복구를 받은 학생은 아래 감독 표의 학생별 \'남은 시간\'을 보세요.'));
+        tickCountdown();
       }
       card.append(
         el('div', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`),
@@ -204,6 +210,20 @@
         el('button', { class: 'btn good lg block', type: 'button', onclick: openSession }, '회차 열기 (수업 시작)'));
     }
   }
+  // 반 전체 카운트다운(서버 시각 기준)
+  function tickCountdown() {
+    const box = $('class-countdown');
+    if (!box || !state.endAt) return;
+    const left = Math.max(0, Math.ceil((state.endAt - (Date.now() + (state.clockOffset || 0))) / 1000));
+    box.textContent = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
+    box.style.color = left <= 60 ? 'var(--bad)' : '';
+    if (left === 0) {
+      const note = $('class-countdown-note');
+      if (note) { note.className = 'notice bad'; note.textContent = '시간 종료 — 남은 학생이 없으면 회차를 닫아 주세요. (시간 초과 학생은 자동 제출됨)'; }
+    }
+  }
+  setInterval(tickCountdown, 1000);
+
   async function startExam(missing) {
     const msg = missing.length
       ? `아직 입장하지 않은 학생이 ${missing.length}명 있습니다 (${missing.map((x) => x.student_no).join(', ')}). 지금 시작하면 이 학생들은 들어오는 즉시 남은 시간만 받습니다. 시작할까요?`
@@ -230,6 +250,8 @@
   async function refreshMonitor() {
     const r = await rpc('admin_monitor', { p_round: state.round, p_class: state.cls });
     if (!r) return;
+    state.clockOffset = new Date(r.server_now).getTime() - Date.now();
+    state.endAt = null;
     renderSessionCard(r.session, r.students);
     const rows = r.students;
     const active = rows.filter((s) => !s.excluded);
@@ -478,7 +500,14 @@
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '학생별');
     XLSX.utils.book_append_sheet(wb, ws2, '문항별');
-    XLSX.writeFile(wb, `수행평가_${state.round}회_결과.xlsx`);
+    // 파일 이름이 확실히 붙도록 직접 내려받기(브라우저에 따라 이름이 'download'로 바뀌는 문제 방지)
+    const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `수행평가_${state.round}회_결과_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
   $('btn-delete-records').addEventListener('click', async () => {
     if (!(await confirmBox('응시 기록 삭제', `${roundTitle(state.round)}의 응시·점수·이탈 기록을 모두 지웁니다. 되돌릴 수 없습니다. 엑셀로 내려받아 두셨나요?`, '모두 삭제', true))) return;

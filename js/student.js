@@ -154,29 +154,37 @@
       else if (w.error === 'NOT_OPEN' || w.error === 'SESSION') { stopWait(); clearSession(); show('scr-enter'); showMsg($('enter-msg'), errText(w)); }
       return;
     }
-    $('wait-text').textContent = document.fullscreenElement || !document.fullscreenEnabled
+    $('wait-text').textContent = fsEl() || !fsEnabled()
       ? '교사가 시험을 시작하면 자동으로 문제가 나옵니다. 화면을 그대로 두고 기다리세요.'
       : '전체 화면이 풀렸습니다. 아래 버튼을 눌러 다시 전체 화면으로 기다리세요.';
-    $('btn-start').classList.toggle('hidden', !!document.fullscreenElement || !document.fullscreenEnabled);
+    $('btn-start').classList.toggle('hidden', !!fsEl() || !fsEnabled());
     $('btn-start').textContent = '전체 화면으로 돌아가기';
     if (w.started) { stopWait(); startExam(false); }
   }
   function stopWait() { waiting = false; clearInterval(waitTimer); }
 
   // ---------- 시험 ----------
+  // 전체 화면 도우미: 표준 방식 + 사파리(아이패드) 방식
+  const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+  const fsEnabled = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
   async function requestFs() {
     const el = document.documentElement;
-    try { if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' }); } catch (e) {}
+    try {
+      if (!fsEl()) {
+        if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+        else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      }
+    } catch (e) {}
     lockKeys();
   }
   // 전체 화면에서 Alt+Tab·윈도우 키·Esc(짧게) 막기 (크롬·엣지). 지원하지 않는 브라우저는 그냥 넘어감
   let keysLocked = false;
   async function lockKeys() {
-    if (!document.fullscreenElement || !navigator.keyboard || !navigator.keyboard.lock) return;
+    if (!fsEl() || !navigator.keyboard || !navigator.keyboard.lock) return;
     try { await navigator.keyboard.lock(); if (!keysLocked) { keysLocked = true; push('lockdown', null, { keyboard: true }); } } catch (e) {}
   }
   function unlockKeys() { try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) {} keysLocked = false; }
-  const fsOk = () => !!document.fullscreenElement || !document.fullscreenEnabled;
+  const fsOk = () => !!fsEl() || !fsEnabled();
 
   async function startExam(resume) {
     await requestFs();   // 버튼을 눌러 시작한 경우에만 전체 화면이 켜진다(대기 중에 이미 켜져 있으면 그대로)
@@ -409,14 +417,16 @@
   window.addEventListener('focus', () => { if (!document.hidden && fsOk()) comeBack(); });
 
   // 전체 화면 벗어남
-  document.addEventListener('fullscreenchange', () => {
+  const onFsChange = () => {
     if (!examActive) return;
-    if (document.fullscreenElement) { push('fullscreen_enter', cur); lockKeys(); if (document.hasFocus()) { $('cover').classList.add('hidden'); comeBack(); } }
+    if (fsEl()) { push('fullscreen_enter', cur); lockKeys(); if (document.hasFocus()) { $('cover').classList.add('hidden'); comeBack(); } }
     else { push('fullscreen_exit', cur); $('cover').classList.remove('hidden'); if (awaySince === null) awaySince = Date.now(); heartbeat(); }
-  });
+  };
+  document.addEventListener('fullscreenchange', onFsChange);
+  document.addEventListener('webkitfullscreenchange', onFsChange);
   $('btn-back').addEventListener('click', async () => {
     await requestFs();
-    if (document.fullscreenElement || !document.fullscreenEnabled) { $('cover').classList.add('hidden'); comeBack(); }
+    if (fsOk()) { $('cover').classList.add('hidden'); comeBack(); }
   });
 
   // 복사·붙여넣기·우클릭·인쇄·단축키 막기(시도는 기록)
@@ -432,7 +442,13 @@
   }
   ['copy', 'cut'].forEach((t) => document.addEventListener(t, (e) => blocked('copy', e)));
   document.addEventListener('paste', (e) => blocked('paste', e));
-  document.addEventListener('contextmenu', (e) => blocked('contextmenu', e));
+  let lastPointer = 'mouse';
+  document.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType || 'mouse'; }, true);
+  document.addEventListener('touchstart', () => { lastPointer = 'touch'; }, { passive: true, capture: true });
+  document.addEventListener('contextmenu', (e) => {
+    if (lastPointer === 'touch' || lastPointer === 'pen') { if (examActive) e.preventDefault(); return; }
+    blocked('contextmenu', e);
+  });
   document.addEventListener('selectstart', (e) => { if (examActive) e.preventDefault(); });
   document.addEventListener('dragstart', (e) => { if (examActive) e.preventDefault(); });
   window.addEventListener('beforeprint', () => { if (examActive) push('print', cur); });
@@ -511,7 +527,7 @@
     try { localStorage.removeItem(flagKey()); } catch (e) {}
     clearSession(); items = []; cur = 0; queue = []; flags = new Set();
     unlockKeys();
-    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    try { if (document.fullscreenElement) document.exitFullscreen(); else if (document.webkitFullscreenElement && document.webkitExitFullscreen) document.webkitExitFullscreen(); } catch (e) {}
     $('done-msg').textContent = reason === 'closed'
       ? '시험이 마감되어 그때까지 고른 답으로 제출되었습니다. 점수는 마감 뒤 \'결과 확인\'에서 볼 수 있습니다.'
       : reason === 'timeout'
