@@ -94,6 +94,8 @@
   });
   $('btn-logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
+  const setTopbarH = () => { const tb = document.querySelector('.topbar'); if (tb) document.documentElement.style.setProperty('--topbar-h', tb.offsetHeight + 'px'); };
+  window.addEventListener('resize', setTopbarH);
   async function boot() {
     const { data } = await sb.auth.getSession();
     if (!data.session) { $('scr-login').classList.remove('hidden'); $('app').classList.add('hidden'); return; }
@@ -111,6 +113,7 @@
     $('who').textContent = data.session.user.email;
     $('scr-login').classList.add('hidden'); $('app').classList.remove('hidden');
     await loadBasics();
+    setTopbarH();
     switchView(state.view);
   }
 
@@ -175,34 +178,36 @@
       const entered = list.filter((x) => x.status !== 'none');
       const ready = list.filter((x) => x.status === 'ready' && x.ready);
       const waitingFor = list.filter((x) => x.status === 'none');
-      card.append(title,
-        el('div', { class: 'badge good' }, '열림 · 이 반 학생만 입장 가능'),
-        el('div', { class: 'muted small' }, '입장 암호 (칠판에 적어 주세요)'),
-        el('div', { class: 'pin-box' }, sess.pin));
+      title.style.margin = '0';
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge good' }, '열림 · 이 반 학생만 입장 가능'),
+        el('div', { class: 'spacer' }), el('span', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`)));
+      const pinBlock = el('div', { class: 'sess-pin' }, el('div', { class: 'muted small' }, '입장 암호 (칠판에 적어 주세요)'), el('div', { class: 'pin-box' }, sess.pin));
       if (!sess.started_at) {
         card.append(
-          el('div', { class: 'kpis', style: 'grid-template-columns:repeat(3,1fr)' },
-            el('div', { class: 'kpi' }, el('div', { class: 'v' }, `${entered.length}/${list.length}`), el('div', { class: 'k' }, '입장')),
-            el('div', { class: 'kpi' }, el('div', { class: 'v' }, ready.length), el('div', { class: 'k' }, '준비 완료(대기 중)')),
-            el('div', { class: 'kpi' }, el('div', { class: 'v' }, waitingFor.length), el('div', { class: 'k' }, '미입장'))),
+          el('div', { class: 'sess-grid' }, pinBlock,
+            el('div', { class: 'kpis', style: 'grid-template-columns:repeat(3,1fr)' },
+              el('div', { class: 'kpi' }, el('div', { class: 'v' }, `${entered.length}/${list.length}`), el('div', { class: 'k' }, '입장')),
+              el('div', { class: 'kpi' }, el('div', { class: 'v' }, ready.length), el('div', { class: 'k' }, '준비 완료(대기 중)')),
+              el('div', { class: 'kpi' }, el('div', { class: 'v' }, waitingFor.length), el('div', { class: 'k' }, '미입장')))),
           waitingFor.length ? el('div', { class: 'small' }, '미입장: ', waitingFor.map((x) => x.student_no).join(', ')) : el('div', { class: 'notice good' }, '응시 대상 전원이 입장했습니다.'),
           el('button', { class: 'btn primary lg block', type: 'button', onclick: () => startExam(waitingFor) }, `시험 시작 (${r.duration_min}분)`),
-          el('p', { class: 'small muted' }, '누르면 입장한 학생 화면에 동시에 문제가 나타나고 반 전체 시간이 함께 흐릅니다. 늦게 들어온 학생은 남은 시간만 받습니다.'));
+          el('p', { class: 'small muted', style: 'margin:0' }, '누르면 입장한 학생 화면에 동시에 문제가 나타나고 반 전체 시간이 함께 흐릅니다. 늦게 들어온 학생은 남은 시간만 받습니다.'));
       } else {
         const st = new Date(sess.started_at), end = new Date(st.getTime() + r.duration_min * 60000);
         const hm = (d) => d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
         state.endAt = end.getTime();
         card.append(
-          el('div', { class: 'muted small' }, '반 전체 남은 시간'),
-          el('div', { class: 'pin-box', id: 'class-countdown', style: 'letter-spacing:.06em' }, '--:--'),
-          el('div', { class: 'notice good', id: 'class-countdown-note' }, `시험 진행 중 · ${hm(st)} 시작 → ${hm(end)} 종료`),
-          el('div', { class: 'small muted' }, '시간 복구를 받은 학생은 아래 감독 표의 학생별 \'남은 시간\'을 보세요.'));
+          el('div', { class: 'sess-grid' }, pinBlock,
+            el('div', { class: 'sess-pin' }, el('div', { class: 'muted small' }, '반 전체 남은 시간'),
+              el('div', { class: 'pin-box', id: 'class-countdown', style: 'letter-spacing:.06em' }, '--:--'))),
+          el('div', { class: 'notice good', id: 'class-countdown-note' }, `시험 진행 중 · ${hm(st)} 시작 → ${hm(end)} 종료 · 시간 복구를 받은 학생은 감독 표의 '남은 시간'을 보세요.`));
         tickCountdown();
       }
       card.append(
-        el('div', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`),
-        el('button', { class: 'btn danger solid lg block', type: 'button', onclick: closeSession }, '회차 닫기 (수업 끝)'),
-        el('p', { class: 'small muted' }, '닫으면 푸는 중인 답안이 자동 제출되고, 이 반 학생에게 점수가 공개됩니다.'));
+        el('div', { class: 'row' },
+          el('span', { class: 'small muted' }, '닫으면 푸는 중인 답안이 자동 제출되고, 이 반 학생에게 점수가 공개됩니다. 응시하지 않은 학생은 미응시로 자동 처리됩니다.'),
+          el('div', { class: 'spacer' }),
+          el('button', { class: 'btn danger solid', type: 'button', onclick: closeSession }, '회차 닫기 (수업 끝)')));
     } else {
       card.append(title,
         el('div', { class: 'badge' }, sess && sess.closed_at ? `닫힘 · ${fmtTime(sess.closed_at)}` : '아직 열지 않음'),
@@ -274,23 +279,28 @@
       if (s.status === 'ready' && s.ready) { label = '준비 완료'; cls = 'good'; }
       if (s.status === 'in_progress' && s.away) { label = '이탈 중'; cls = 'bad'; }
       if (s.status === 'submitted' && s.submit_reason && s.submit_reason !== 'manual') label += s.submit_reason === 'timeout' ? '(시간 끝)' : '(마감)';
+      const flags = [];
+      if (s.leaves) flags.push(badge('bad', `이탈 ${s.leaves}회`, '시험 화면을 벗어난 횟수(전체 화면 해제 포함)'));
+      if (s.blocked) flags.push(badge('bad', `차단 ${s.blocked}`, '복사·붙여넣기·우클릭·인쇄·단축키 시도'));
+      if (s.device_conflicts) flags.push(badge('bad', `다른 기기 ${s.device_conflicts}`, '다른 기기로 접속을 시도함'));
+      if (s.status === 'in_progress' && !s.online) flags.push(badge('warn', '접속 끊김', '25초 넘게 신호가 없음(와이파이·절전 확인)'));
+      if (s.extra_seconds) flags.push(badge('primary', `시간 +${Math.round(s.extra_seconds / 60)}분`, '시간 복구·연장 적용됨'));
+      if (s.attempt_id && s.lockdown) flags.push(badge('good', '잠금', '테스트 응시 잠금 모드로 응시'));
       const tr = el('tr', { class: s.excluded ? 'dim' : (s.status === 'in_progress' && s.away ? 'alert' : '') },
-        el('td', {}, s.student_no, s.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px' }, '잠김') : null),
-        el('td', {}, el('span', { class: 'badge ' + cls }, label), s.device_conflicts ? el('span', { class: 'badge bad', style: 'margin-left:4px' }, `다른 기기 ${s.device_conflicts}`) : null),
+        el('td', { class: 'sno' }, s.student_no, s.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px', title: '코드를 5번 틀려 10분 동안 잠김' }, '잠김') : null),
+        el('td', {}, el('span', { class: 'badge ' + cls }, label)),
         el('td', {}, absentBox(s, refreshMonitor)),
-        el('td', { class: 'num' }, s.total ? `${s.answered}/${s.total}` : ''),
-        el('td', { class: 'num' }, s.status === 'in_progress' ? mmss(s.remaining) : ''),
-        el('td', { class: 'num' }, s.leaves || ''),
-        el('td', { class: 'num' }, s.blocked || ''),
-        el('td', {}, s.attempt_id ? (s.lockdown ? el('span', { class: 'badge good' }, '잠금') : el('span', { class: 'badge' }, '일반')) : ''),
-        el('td', {}, s.status === 'in_progress' ? (s.online ? el('span', { class: 'badge good' }, '연결') : el('span', { class: 'badge warn' }, '끊김')) : ''),
+        el('td', {}, s.total ? [el('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, `${s.answered}/${s.total} 문항`),
+          s.status === 'in_progress' ? el('div', { class: 'sub' }, `남은 시간 ${mmss(s.remaining)}`) : null] : ''),
+        el('td', {}, flags.length ? el('div', { class: 'flags' }, flags) : (s.attempt_id ? el('span', { class: 'sub' }, '기록 없음') : '')),
         el('td', {}, actionButtons(s)));
       body.appendChild(tr);
     });
   }
+  const badge = (cls, text, title) => el('span', { class: 'badge ' + cls, title: title || null }, text);
 
   function actionButtons(s) {
-    const box = el('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap' });
+    const box = el('div', { class: 'acts' });
     box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showCode(s.student_no) }, '코드'));
     if (s.attempt_id) box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showDetail(s.attempt_id, s.student_no) }, '상세'));
     if (s.status === 'in_progress' || (s.status === 'submitted' && s.submit_reason !== 'manual')) {
@@ -408,12 +418,8 @@
   // ---------- 결과 ----------
   async function initResults() {
     selRow($('res-round'), state.rounds.map((r) => r.round_no), state.round, (n) => `${n}회`, (n) => { state.round = n; initResults(); });
-    const sel = $('res-class');
-    if (!sel.options.length) {
-      sel.append(el('option', { value: '' }, '전체'), ...classList().map((c) => el('option', { value: c }, `${c}반`)));
-      sel.addEventListener('change', renderResults);
-      $('res-status').addEventListener('change', renderResults);
-    }
+    if (state.resCls === undefined) state.resCls = state.cls;
+    renderResClass();
     const [res, stats] = await Promise.all([rpc('admin_results', { p_round: state.round }), rpc('admin_item_stats', { p_round: state.round })]);
     state.results = res ? res.students : [];
     state.stats = stats ? stats.items : [];
@@ -422,6 +428,12 @@
     renderResults();
     renderStats();
   }
+  function renderResClass() {
+    const ordered = [...state.myClasses.filter((c) => c <= state.classCount).sort((a, b) => a - b), ...classList().filter((c) => !state.myClasses.includes(c))];
+    selRow($('res-class'), [...ordered, 'all'], state.resCls, (c) => (c === 'all' ? '전체' : (state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`)),
+      (c) => { state.resCls = c; renderResClass(); renderResults(); });
+  }
+  $('res-search').addEventListener('input', () => renderResults());
   function renderReviewCard() {
     const r = state.rounds.find((x) => x.round_no === state.round);
     const card = $('review-card'); card.innerHTML = '';
@@ -441,18 +453,29 @@
         } }, on ? '공개 취소' : '오답 공개')));
   }
   function filteredResults() {
-    const c = $('res-class').value;
-    return (state.results || []).filter((s) => !c || String(s.class_no) === c);
+    const c = state.resCls;
+    return (state.results || []).filter((s) => c === 'all' || c === undefined || s.class_no === c);
   }
-  function statusMatch(s) {
-    const f = $('res-status').value;
-    if (!f) return true;
-    if (f === 'submitted') return !s.excluded && s.status === 'submitted';
-    if (f === 'none') return !s.excluded && s.status === 'none';
-    if (f === 'flag') return s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0;
-    if (f === 'absent') return s.absent;
-    return true;
+  const hasFlags = (s) => s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0 || s.answers_after_return > 0;
+  const RES_FILTERS = [
+    ['', '전체', () => true],
+    ['submitted', '제출', (s) => !s.excluded && s.status === 'submitted'],
+    ['none', '아직 응시 안 함', (s) => !s.excluded && s.status === 'none'],
+    ['absent', '미응시 처리', (s) => s.absent],
+    ['flag', '감독 기록 있음', hasFlags],
+    ['excluded', '대상 아님', (s) => s.excluded],
+  ];
+  function resultStatus(s) {
+    if (s.excluded) return badge('', `대상 아님 · ${s.enrollment || '기타'}`, s.note || null);
+    if (s.status === 'submitted') {
+      const why = s.submit_reason === 'timeout' ? '(시간 끝)' : s.submit_reason === 'closed' ? '(마감)' : '';
+      return badge('good', '제출' + why);
+    }
+    return ({ none: badge('', '응시 안 함'), ready: badge('primary', '입장(시작 전)'), in_progress: badge('primary', '응시 중') })[s.status] || badge('', s.status);
   }
+  const hhmm = (ts) => (ts ? new Date(ts).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+  const mdLabel = (ts) => (ts ? new Date(ts).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) : '');
+  const secText = (n) => (n >= 60 ? `${Math.floor(n / 60)}분 ${n % 60}초` : `${n}초`);
   function renderResults() {
     const rows = filteredResults();
     const active = rows.filter((s) => !s.excluded);
@@ -460,33 +483,50 @@
     const avg = done.length ? (done.reduce((a, s) => a + (s.final_score ?? s.score), 0) / done.length).toFixed(1) : '-';
     const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
     $('res-kpis').innerHTML = '';
-    $('res-kpis').append(k('응시 대상', active.length), k('제출', done.length), k('아직 미응시', active.filter((s) => s.status === 'none').length), k('미응시 처리', active.filter((s) => s.absent).length), k('평균 최종 점수', avg),
-      k('이탈 기록 있는 학생', done.filter((s) => s.leaves > 0).length));
+    $('res-kpis').append(k('응시 대상', active.length), k('제출', `${done.length}/${active.length}`), k('평균 최종 점수', avg),
+      k('미응시 처리', active.filter((s) => s.absent).length), k('감독 기록 있는 학생', done.filter(hasFlags).length));
+    if (!RES_FILTERS.some((f) => f[0] === state.resFilter)) state.resFilter = '';
+    const fbox = $('res-filter'); fbox.innerHTML = '';
+    RES_FILTERS.forEach(([key, label, fn]) => {
+      const n = rows.filter(fn).length;
+      if (key === 'excluded' && !n) return;
+      fbox.append(el('button', { type: 'button', class: state.resFilter === key ? 'on' : '', 'aria-pressed': String(state.resFilter === key),
+        onclick: () => { state.resFilter = key; renderResults(); } }, label, el('span', { class: 'n' }, n)));
+    });
+    const q = $('res-search').value.replace(/\D/g, '');
+    const fn = RES_FILTERS.find((f) => f[0] === state.resFilter)[2];
+    const shown = rows.filter((s) => fn(s) && (!q || s.student_no.includes(q)));
     const body = $('res-body'); body.innerHTML = '';
-    const shown = rows.filter(statusMatch);
-    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 15, class: 'muted' }, '해당하는 학생이 없습니다.')));
+    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 7, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.')));
+    const multiDay = new Set(shown.filter((s) => s.submitted_at).map((s) => mdLabel(s.submitted_at))).size > 1;
     shown.forEach((s) => {
-      let st = s.excluded ? '대상 아님' : ({ none: '미응시', ready: '입장(시작 전)', in_progress: '응시 중', submitted: '제출' })[s.status];
-      if (s.status === 'submitted' && s.submit_reason === 'timeout') st += '(시간 끝)';
-      if (s.status === 'submitted' && s.submit_reason === 'closed') st += '(마감)';
-      const flag = s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0;
-      body.append(el('tr', { class: s.excluded ? 'dim' : (flag ? 'alert' : '') },
-        el('td', {}, s.student_no), el('td', {}, s.enrollment !== '재학' ? el('span', { class: 'badge warn' }, s.enrollment) : '재학'), el('td', {}, st),
+      const flags = [];
+      if (s.leaves) flags.push(badge('bad', `이탈 ${s.leaves}회${s.away_seconds ? ' · ' + secText(s.away_seconds) : ''}`, '시험 화면을 벗어난 횟수와 벗어나 있던 시간의 합'));
+      if (s.blocked) flags.push(badge('bad', `차단 ${s.blocked}`, '복사·붙여넣기·우클릭·인쇄·단축키 시도'));
+      if (s.answers_after_return) flags.push(badge('warn', `복귀 직후 답 ${s.answers_after_return}`, '이탈에서 돌아와 20초 안에 고른 답의 수'));
+      if (s.device_conflicts) flags.push(badge('bad', `다른 기기 ${s.device_conflicts}`, '다른 기기로 접속을 시도함'));
+      (s.adjust || []).forEach((a) => flags.push(badge('primary', `${a.kind === 'restore' ? '시간 복구' : '시간 연장'} ${Math.round(a.seconds / 60)}분`, a.reason)));
+      if (s.status !== 'none' && s.lockdown) flags.push(badge('good', '잠금', '테스트 응시 잠금 모드로 응시'));
+      const scoreCell = s.final_score == null ? el('span', { class: 'sub' }, '—') : [
+        el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, s.final_score),
+        el('div', { class: 'sub' }, (s.absent ? `원점수 ${s.score} · ` : '') + `정답 ${s.correct}/${s.total}`)];
+      const acts = el('div', { class: 'acts' });
+      if (s.attempt_id && s.status !== 'none') acts.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showDetail(s.attempt_id, s.student_no) }, '상세'));
+      if (s.status !== 'none') acts.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시'));
+      body.append(el('tr', { class: s.excluded ? 'dim' : '' },
+        el('td', { class: 'sno' }, s.student_no),
+        el('td', {}, resultStatus(s)),
         el('td', {}, absentBox(s, initResults)),
-        el('td', { class: 'num' }, s.correct ?? ''), el('td', { class: 'num' }, s.score ?? ''),
-        el('td', { class: 'num' }, s.final_score == null ? '' : (s.absent ? el('strong', { style: 'color:var(--warn)' }, `${s.final_score}`) : String(s.final_score))),
-        el('td', {}, fmtTime(s.submitted_at)), el('td', { class: 'num' }, s.leaves || ''),
-        el('td', { class: 'num' }, s.away_seconds ? `${s.away_seconds}초` : ''), el('td', { class: 'num' }, s.blocked || ''),
-        el('td', { class: 'num' }, s.answers_after_return || ''),
-        el('td', {}, s.status !== 'none' ? (s.lockdown ? '잠금' : '일반') : ''),
-        el('td', { class: 'small' }, (s.adjust || []).map((a) => `${a.kind === 'restore' ? '복구' : '연장'} ${Math.round(a.seconds / 60)}분: ${a.reason}`).join(' / ')),
-        el('td', {}, s.status !== 'none' ? el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시') : '')));
+        el('td', { class: 'num' }, scoreCell),
+        el('td', {}, s.submitted_at ? [el('div', { style: 'font-variant-numeric:tabular-nums' }, hhmm(s.submitted_at)), multiDay ? el('div', { class: 'sub' }, mdLabel(s.submitted_at)) : null] : ''),
+        el('td', {}, flags.length ? el('div', { class: 'flags' }, flags) : (s.status === 'submitted' ? el('span', { class: 'sub' }, '기록 없음') : '')),
+        el('td', {}, acts)));
     });
   }
   // 미응시 처리 체크 칸(수업 운영·결과 공용). 대상 아님(학적)인 학생은 학적을 재학으로 바꿔야 체크할 수 있음
   function absentBox(s, after) {
     if (s.excluded) {
-      return el('span', { class: 'small muted', style: 'white-space:nowrap', title: '학생·코드 화면에서 학적을 재학으로 바꾸면 미응시 처리할 수 있습니다.' }, `대상 아님(${s.enrollment || '기타'})`);
+      return el('span', { class: 'sub', title: '응시 대상이 아니라 미응시 처리를 할 수 없습니다. 대상이 맞다면 학생·코드 화면에서 학적을 재학으로 바꾸세요.' }, '학적 변경 후 가능');
     }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
     chk.addEventListener('change', () => setAbsent(s, chk.checked, after));

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261201b">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -27,6 +27,36 @@
   .qr { width: 150px; height: 150px; }
   .qr svg, .qr img { width: 100%; height: 100%; }
   .mono { font-family: ui-monospace, Consolas, monospace; font-size: .9rem; word-break: break-all; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chips button { font: inherit; font-size: .9rem; font-weight: 700; border: 1px solid var(--line); background: var(--surface); color: var(--text-2); padding: 7px 14px; border-radius: 999px; cursor: pointer; min-height: 38px; }
+  .chips button .n { font-variant-numeric: tabular-nums; margin-left: 6px; opacity: .75; }
+  .chips button.on { background: var(--text); border-color: var(--text); color: #fff; }
+  .chips button:disabled { opacity: .45; cursor: default; }
+  .sess-grid { display: grid; grid-template-columns: auto 1fr; gap: 20px 40px; align-items: center; }
+  .sess-pin .pin-box { margin-top: 4px; }
+  #session-card.stack > * + * { margin-top: 14px; }
+  table.lean input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; cursor: pointer; }
+  table.lean label { display: inline-flex; align-items: center; gap: 2px; cursor: pointer; }
+  tr.alert .badge.bad { background: #fff; box-shadow: inset 0 0 0 1px #efc4c4; }
+  @media (max-width: 760px) { .sess-grid { grid-template-columns: 1fr; } }
+  .table-wrap.fit { overflow: clip; }
+  .table-wrap.fit th { top: var(--topbar-h, 0px); z-index: 5; box-shadow: 0 1px 0 var(--line); }
+  table.lean td { padding-top: 10px; padding-bottom: 10px; }
+  table.lean td.sno { font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.lean .score { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  table.lean .score.makeup { color: var(--warn); }
+  table.lean .sub { font-size: .8rem; color: var(--text-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  table.lean .flags { display: flex; gap: 4px; flex-wrap: wrap; }
+  table.lean .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: nowrap; }
+  table.lean tr:hover td { background: #f7f9fc; }
+  table.lean tr.alert:hover td { background: var(--bad-soft); }
+  .legend { display: grid; gap: 4px; }
+  table.lean .btn { white-space: nowrap; }
+  @media (max-width: 1000px) {
+    .table-wrap.fit { overflow-x: auto; }
+    table.lean th, table.lean td { padding-left: 8px; padding-right: 8px; }
+    .table-wrap.fit th { top: 0; }
+  }
   .group-input { width: 70px !important; padding: 6px 8px !important; }
   .opt-list { margin: 0; padding-left: 0; list-style: none; font-size: .88rem; }
   .opt-list li.ans { color: var(--good); font-weight: 700; }
@@ -113,38 +143,43 @@
     <div class="row">
       <h3 style="margin:0">실시간 감독</h3><span class="small muted" id="run-updated"></span>
       <div class="spacer"></div>
-      <label class="small" style="margin:0;font-weight:400"><input type="checkbox" id="run-hide-none"> 미입장·대상 아님 숨기기(미응시 처리된 학생은 보임)</label>
+      <label class="small" style="margin:0;font-weight:400" title="미응시 처리된 학생은 숨기지 않습니다"><input type="checkbox" id="run-hide-none"> 미입장·대상 아님 숨기기</label>
     </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>학번</th><th>상태</th><th>미응시 처리</th><th class="num">답한 수</th><th class="num">남은 시간</th><th class="num">화면 이탈</th><th class="num">차단 시도</th><th>잠금 모드</th><th>접속</th><th>조치</th></tr></thead>
+    <div class="table-wrap fit">
+      <table class="lean">
+        <thead><tr><th>학번</th><th>상태</th><th>미응시 처리</th><th>진행</th><th>감독 기록</th><th></th></tr></thead>
         <tbody id="run-body"></tbody>
       </table>
     </div>
-    <p class="small muted">빨간 줄은 지금 시험 화면을 벗어난 학생입니다. 이탈·차단 기록은 알림 창이나 실수로도 생길 수 있으니 감점 전에 직접 확인하세요.</p>
+    <p class="small muted">빨간 줄은 지금 시험 화면을 벗어난 학생입니다. 감독 기록에는 이탈·차단 시도·다른 기기 접속·접속 끊김이 모여 나옵니다. 이탈·차단 기록은 알림 창이나 실수로도 생길 수 있으니 감점 전에 직접 확인하세요.</p>
   </main>
 
   <!-- 결과 -->
   <main class="wrap stack hidden" id="view-results">
-    <div class="card row">
+    <div class="card row" style="align-items:flex-end">
       <div><label>회차</label><div class="sel-row" id="res-round"></div></div>
-      <div style="min-width:140px"><label for="res-class">반</label><select id="res-class"></select></div>
-      <div style="min-width:160px"><label for="res-status">상태</label><select id="res-status">
-        <option value="">전체</option><option value="submitted">제출</option><option value="none">미응시(3차시 대상)</option><option value="flag">이탈·차단 기록 있음</option><option value="absent">미응시 처리된 학생</option>
-      </select></div>
+      <div><label>반</label><div class="sel-row" id="res-class"></div></div>
       <div class="spacer"></div>
-      <button class="btn" type="button" id="btn-xlsx">엑셀 내려받기</button>
+      <button class="btn" type="button" id="btn-xlsx">엑셀로 받기(전체 항목)</button>
     </div>
     <div class="kpis" id="res-kpis"></div>
-    <div class="card stack" id="review-card"></div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>학번</th><th>학적</th><th>상태</th><th>미응시 처리</th><th class="num">정답 수</th><th class="num">원점수</th><th class="num">최종 점수</th><th>제출 시각</th><th class="num">이탈</th><th class="num">이탈 시간</th><th class="num">차단 시도</th><th class="num">복귀 직후 답</th><th>잠금</th><th>시간 조정</th><th></th></tr></thead>
+    <div class="row">
+      <div class="chips" id="res-filter" role="group" aria-label="보기"></div>
+      <div class="spacer"></div>
+      <input type="search" id="res-search" placeholder="학번 찾기" inputmode="numeric" style="width:150px;padding:8px 12px" aria-label="학번 찾기">
+    </div>
+    <div class="table-wrap fit">
+      <table class="lean">
+        <thead><tr><th>학번</th><th>상태</th><th>미응시 처리</th><th class="num">최종 점수</th><th>제출</th><th>감독 기록</th><th></th></tr></thead>
         <tbody id="res-body"></tbody>
       </table>
     </div>
-    <p class="small muted"><strong>미응시 처리</strong>: 회차를 처음 닫을 때 응시하지 않은 재학생은 자동으로 체크됩니다. 체크된 학생이 나중에 응시하면 최종 점수 = 원점수의 90%를 가까운 짝수로(딱 중간이면 올림), 기본점보다 낮으면 기본점입니다. 체크를 끄면 원점수가 그대로 최종 점수가 됩니다.</p>
-    <p class="small muted">'복귀 직후 답'은 화면 이탈에서 돌아온 뒤 20초 안에 답을 고른 횟수입니다. 의심이 가는 경우 '상세'에서 시간 순서를 확인하세요.</p>
+    <div class="legend small muted">
+      <div><strong>최종 점수</strong> — 미응시 처리된 학생은 원점수의 90%를 가까운 짝수로 맞춘 점수입니다(딱 중간이면 올림, 기본점보다 낮으면 기본점). 원점수는 점수 아래에 작게 나옵니다.</div>
+      <div><strong>미응시 처리</strong> — 회차를 처음 닫을 때 응시하지 않은 재학생은 자동으로 체크됩니다. 빠진 학생은 직접 체크하고, 잘못 체크됐으면 끄면 됩니다.</div>
+      <div><strong>감독 기록</strong> — 이탈 횟수·시간, 차단 시도, 복귀 직후 답(이탈에서 돌아와 20초 안에 고른 답), 시간 조정을 모아 보여 줍니다. 알림 창이나 실수로도 생길 수 있으니 '상세'에서 시간 순서를 확인한 뒤 판단하세요.</div>
+    </div>
+    <div class="card stack" id="review-card"></div>
     <details class="card">
       <summary>문항별 정답률</summary>
       <div class="table-wrap" style="margin-top:12px"><table>
@@ -259,12 +294,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js"></script>
+<script src="config.js?v=20261201b"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js"></script>
-<script src="js/admin.js"></script>
+<script src="js/docx-parse.js?v=20261201b"></script>
+<script src="js/admin.js?v=20261201b"></script>
 </body>
 </html>
