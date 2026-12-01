@@ -262,12 +262,13 @@
       k('응시 중', active.filter((s) => s.status === 'in_progress').length),
       k('제출', active.filter((s) => s.status === 'submitted').length),
       k('지금 이탈 중', active.filter((s) => s.status === 'in_progress' && s.away).length),
-      k('미응시', active.filter((s) => s.status === 'none').length));
+      k('미입장', active.filter((s) => s.status === 'none').length),
+      k('미응시 처리', active.filter((s) => s.absent).length));
     $('run-updated').textContent = `· ${new Date().toLocaleTimeString('ko-KR')} 갱신`;
     const body = $('run-body'); body.innerHTML = '';
     const hide = $('run-hide-none').checked;
     rows.forEach((s) => {
-      if (hide && (s.excluded || s.status === 'none')) return;
+      if (hide && (s.excluded || s.status === 'none') && !s.absent) return;
       let [label, cls] = STATUS[s.status] || [s.status, ''];
       if (s.excluded) { label = '대상 아님'; cls = ''; }
       if (s.status === 'ready' && s.ready) { label = '준비 완료'; cls = 'good'; }
@@ -276,6 +277,7 @@
       const tr = el('tr', { class: s.excluded ? 'dim' : (s.status === 'in_progress' && s.away ? 'alert' : '') },
         el('td', {}, s.student_no, s.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px' }, '잠김') : null),
         el('td', {}, el('span', { class: 'badge ' + cls }, label), s.device_conflicts ? el('span', { class: 'badge bad', style: 'margin-left:4px' }, `다른 기기 ${s.device_conflicts}`) : null),
+        el('td', {}, absentBox(s, refreshMonitor)),
         el('td', { class: 'num' }, s.total ? `${s.answered}/${s.total}` : ''),
         el('td', { class: 'num' }, s.status === 'in_progress' ? mmss(s.remaining) : ''),
         el('td', { class: 'num' }, s.leaves || ''),
@@ -468,11 +470,9 @@
       if (s.status === 'submitted' && s.submit_reason === 'timeout') st += '(시간 끝)';
       if (s.status === 'submitted' && s.submit_reason === 'closed') st += '(마감)';
       const flag = s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0;
-      const absChk = el('input', { type: 'checkbox', checked: s.absent ? true : null, disabled: s.excluded ? true : null, title: '미응시 처리' });
-      absChk.addEventListener('change', () => setAbsent(s, absChk.checked));
       body.append(el('tr', { class: s.excluded ? 'dim' : (flag ? 'alert' : '') },
         el('td', {}, s.student_no), el('td', {}, s.enrollment !== '재학' ? el('span', { class: 'badge warn' }, s.enrollment) : '재학'), el('td', {}, st),
-        el('td', {}, el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent_reason || '' }, absChk, s.absent ? ' 미응시' : '')),
+        el('td', {}, absentBox(s, initResults)),
         el('td', { class: 'num' }, s.correct ?? ''), el('td', { class: 'num' }, s.score ?? ''),
         el('td', { class: 'num' }, s.final_score == null ? '' : (s.absent ? el('strong', { style: 'color:var(--warn)' }, `${s.final_score}`) : String(s.final_score))),
         el('td', {}, fmtTime(s.submitted_at)), el('td', { class: 'num' }, s.leaves || ''),
@@ -483,19 +483,29 @@
         el('td', {}, s.status !== 'none' ? el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시') : '')));
     });
   }
-  async function setAbsent(s, on) {
+  // 미응시 처리 체크 칸(수업 운영·결과 공용). 대상 아님(학적)인 학생은 학적을 재학으로 바꿔야 체크할 수 있음
+  function absentBox(s, after) {
+    if (s.excluded) {
+      return el('span', { class: 'small muted', style: 'white-space:nowrap', title: '학생·코드 화면에서 학적을 재학으로 바꾸면 미응시 처리할 수 있습니다.' }, `대상 아님(${s.enrollment || '기타'})`);
+    }
+    const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
+    chk.addEventListener('change', () => setAbsent(s, chk.checked, after));
+    return el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? (s.absent_reason || '미응시') : '체크하면 미응시 처리(이후 응시하면 90% 환산)' },
+      chk, s.absent ? el('span', { class: 'badge warn', style: 'margin-left:4px' }, s.absent_auto ? '미응시(자동)' : '미응시') : '');
+  }
+  async function setAbsent(s, on, after) {
     let error;
     if (on) {
       const reason = prompt(`${s.student_no} 미응시 처리 사유 (예: 질병 결석, 체험학습)`, '미응시');
-      if (reason === null) { renderResults(); return; }
+      if (reason === null) { after(); return; }
       ({ error } = await sb.from('absences').upsert({ round_no: state.round, student_no: s.student_no, reason: reason || '미응시', auto: false }));
     } else {
-      if (!(await confirmBox('미응시 처리 해제', `${s.student_no}의 미응시 처리를 해제합니다. 응시했다면 원점수가 그대로 최종 점수가 됩니다.`, '해제'))) { renderResults(); return; }
+      if (!(await confirmBox('미응시 처리 해제', `${s.student_no}의 미응시 처리를 해제합니다. 응시했다면 원점수가 그대로 최종 점수가 됩니다.`, '해제'))) { after(); return; }
       ({ error } = await sb.from('absences').delete().eq('round_no', state.round).eq('student_no', s.student_no));
     }
     if (error) { toast('저장하지 못했습니다.'); return; }
     toast(on ? `${s.student_no} 미응시 처리` : `${s.student_no} 미응시 해제`);
-    initResults();
+    after();
   }
   function renderStats() {
     const body = $('stat-body'); body.innerHTML = '';
