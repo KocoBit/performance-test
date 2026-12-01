@@ -448,28 +448,33 @@
     if (f === 'submitted') return !s.excluded && s.status === 'submitted';
     if (f === 'none') return !s.excluded && s.status === 'none';
     if (f === 'flag') return s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0;
+    if (f === 'absent') return s.absent;
     return true;
   }
   function renderResults() {
     const rows = filteredResults();
     const active = rows.filter((s) => !s.excluded);
     const done = active.filter((s) => s.status === 'submitted');
-    const avg = done.length ? (done.reduce((a, s) => a + s.score, 0) / done.length).toFixed(1) : '-';
+    const avg = done.length ? (done.reduce((a, s) => a + (s.final_score ?? s.score), 0) / done.length).toFixed(1) : '-';
     const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
     $('res-kpis').innerHTML = '';
-    $('res-kpis').append(k('응시 대상', active.length), k('제출', done.length), k('미응시', active.filter((s) => s.status === 'none').length), k('평균 점수', avg),
+    $('res-kpis').append(k('응시 대상', active.length), k('제출', done.length), k('아직 미응시', active.filter((s) => s.status === 'none').length), k('미응시 처리', active.filter((s) => s.absent).length), k('평균 최종 점수', avg),
       k('이탈 기록 있는 학생', done.filter((s) => s.leaves > 0).length));
     const body = $('res-body'); body.innerHTML = '';
     const shown = rows.filter(statusMatch);
-    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 12, class: 'muted' }, '해당하는 학생이 없습니다.')));
+    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 15, class: 'muted' }, '해당하는 학생이 없습니다.')));
     shown.forEach((s) => {
       let st = s.excluded ? '대상 아님' : ({ none: '미응시', ready: '입장(시작 전)', in_progress: '응시 중', submitted: '제출' })[s.status];
       if (s.status === 'submitted' && s.submit_reason === 'timeout') st += '(시간 끝)';
       if (s.status === 'submitted' && s.submit_reason === 'closed') st += '(마감)';
       const flag = s.leaves > 0 || s.blocked > 0 || s.device_conflicts > 0;
+      const absChk = el('input', { type: 'checkbox', checked: s.absent ? true : null, disabled: s.excluded ? true : null, title: '미응시 처리' });
+      absChk.addEventListener('change', () => setAbsent(s, absChk.checked));
       body.append(el('tr', { class: s.excluded ? 'dim' : (flag ? 'alert' : '') },
-        el('td', {}, s.student_no), el('td', {}, st),
+        el('td', {}, s.student_no), el('td', {}, s.enrollment !== '재학' ? el('span', { class: 'badge warn' }, s.enrollment) : '재학'), el('td', {}, st),
+        el('td', {}, el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent_reason || '' }, absChk, s.absent ? ' 미응시' : '')),
         el('td', { class: 'num' }, s.correct ?? ''), el('td', { class: 'num' }, s.score ?? ''),
+        el('td', { class: 'num' }, s.final_score == null ? '' : (s.absent ? el('strong', { style: 'color:var(--warn)' }, `${s.final_score}`) : String(s.final_score))),
         el('td', {}, fmtTime(s.submitted_at)), el('td', { class: 'num' }, s.leaves || ''),
         el('td', { class: 'num' }, s.away_seconds ? `${s.away_seconds}초` : ''), el('td', { class: 'num' }, s.blocked || ''),
         el('td', { class: 'num' }, s.answers_after_return || ''),
@@ -477,6 +482,20 @@
         el('td', { class: 'small' }, (s.adjust || []).map((a) => `${a.kind === 'restore' ? '복구' : '연장'} ${Math.round(a.seconds / 60)}분: ${a.reason}`).join(' / ')),
         el('td', {}, s.status !== 'none' ? el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시') : '')));
     });
+  }
+  async function setAbsent(s, on) {
+    let error;
+    if (on) {
+      const reason = prompt(`${s.student_no} 미응시 처리 사유 (예: 질병 결석, 체험학습)`, '미응시');
+      if (reason === null) { renderResults(); return; }
+      ({ error } = await sb.from('absences').upsert({ round_no: state.round, student_no: s.student_no, reason: reason || '미응시', auto: false }));
+    } else {
+      if (!(await confirmBox('미응시 처리 해제', `${s.student_no}의 미응시 처리를 해제합니다. 응시했다면 원점수가 그대로 최종 점수가 됩니다.`, '해제'))) { renderResults(); return; }
+      ({ error } = await sb.from('absences').delete().eq('round_no', state.round).eq('student_no', s.student_no));
+    }
+    if (error) { toast('저장하지 못했습니다.'); return; }
+    toast(on ? `${s.student_no} 미응시 처리` : `${s.student_no} 미응시 해제`);
+    initResults();
   }
   function renderStats() {
     const body = $('stat-body'); body.innerHTML = '';
@@ -487,7 +506,8 @@
   $('btn-xlsx').addEventListener('click', () => {
     const rows = (state.results || []).map((s) => ({
       학번: s.student_no, 반: s.class_no, 상태: s.excluded ? '대상 아님' : ({ none: '미응시', ready: '입장', in_progress: '응시 중', submitted: '제출' })[s.status],
-      정답수: s.correct ?? '', 문항수: s.total ?? '', 점수: s.score ?? '', 제출시각: s.submitted_at ? fmtTime(s.submitted_at) : '',
+      학적: s.enrollment || '', 미응시처리: s.absent ? '예' : '', 미응시사유: s.absent_reason || '',
+      정답수: s.correct ?? '', 문항수: s.total ?? '', 원점수: s.score ?? '', 최종점수: s.final_score ?? '', 제출시각: s.submitted_at ? fmtTime(s.submitted_at) : '',
       제출방식: ({ manual: '직접 제출', timeout: '시간 끝', closed: '마감' })[s.submit_reason] || '',
       화면이탈: s.leaves, 이탈시간초: s.away_seconds, 차단시도: s.blocked, 다른기기접속: s.device_conflicts, 복귀직후답: s.answers_after_return,
       잠금모드: s.status !== 'none' ? (s.lockdown ? '예' : '아니오') : '',
@@ -604,17 +624,27 @@
       sb.from('attempts').select('student_no,round_no,status'),
     ]);
     const body = $('stu-body'); body.innerHTML = '';
-    if (!stu || !stu.length) { body.append(el('tr', {}, el('td', { colspan: 5, class: 'muted' }, '아직 코드가 없습니다. 위에서 코드를 만드세요.'))); return; }
+    if (!stu || !stu.length) { body.append(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, '아직 코드가 없습니다. 위에서 코드를 만드세요.'))); return; }
     stu.forEach((s) => {
       const mine = (att || []).filter((a) => a.student_no === s.student_no);
-      const chk = el('input', { type: 'checkbox', checked: !s.excluded ? true : null });
-      chk.addEventListener('change', async () => {
-        const { error } = await sb.from('students').update({ excluded: !chk.checked }).eq('student_no', s.student_no);
-        toast(error ? '저장하지 못했습니다.' : (chk.checked ? `${s.student_no} 응시 대상` : `${s.student_no} 대상 아님`));
-        tr.className = chk.checked ? '' : 'dim';
-      });
+      // 학적: 자퇴·위탁·전출·휴학을 고르면 응시 대상에서 자동으로 빠짐(서버에서 처리)
+      const sel = el('select', { style: 'width:auto;padding:6px 8px' }, ['재학', '자퇴', '위탁', '전출', '휴학', '기타'].map((v) => el('option', { value: v, selected: v === s.enrollment ? true : null }, v)));
+      const memo = el('input', { type: 'text', value: s.note || '', placeholder: '예: 11/20 자퇴', style: 'padding:6px 8px;min-width:140px' });
+      const chk = el('input', { type: 'checkbox', checked: !s.excluded ? true : null, disabled: s.enrollment !== '기타' ? true : null, title: '기타일 때만 직접 바꿀 수 있습니다' });
+      const save = async (patch, msg) => {
+        const { data, error } = await sb.from('students').update(patch).eq('student_no', s.student_no).select('excluded,enrollment').single();
+        if (error) { toast('저장하지 못했습니다.'); return; }
+        Object.assign(s, data, patch);
+        chk.checked = !data.excluded; chk.disabled = data.enrollment !== '기타';
+        tr.className = data.excluded ? 'dim' : '';
+        toast(msg + (data.excluded ? ' · 응시 대상 아님' : ' · 응시 대상'));
+      };
+      sel.addEventListener('change', () => save({ enrollment: sel.value }, `${s.student_no} 학적 ${sel.value}`));
+      memo.addEventListener('change', () => save({ note: memo.value.trim() || null }, `${s.student_no} 메모 저장`));
+      chk.addEventListener('change', () => save({ excluded: !chk.checked }, `${s.student_no}`));
       const tr = el('tr', { class: s.excluded ? 'dim' : '' },
         el('td', {}, s.student_no), el('td', { class: 'mono' }, s.code),
+        el('td', {}, sel), el('td', {}, memo),
         el('td', {}, el('label', { style: 'font-weight:400;margin:0' }, chk, ' 대상')),
         el('td', { class: 'small' }, mine.map((a) => `${a.round_no}회 ${({ ready: '입장', in_progress: '응시 중', submitted: '제출' })[a.status]}`).join(', '),
           s.locked_until && new Date(s.locked_until) > new Date() ? el('span', { class: 'badge warn' }, '잠김') : null),

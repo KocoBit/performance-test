@@ -130,7 +130,7 @@
       <div><label>회차</label><div class="sel-row" id="res-round"></div></div>
       <div style="min-width:140px"><label for="res-class">반</label><select id="res-class"></select></div>
       <div style="min-width:160px"><label for="res-status">상태</label><select id="res-status">
-        <option value="">전체</option><option value="submitted">제출</option><option value="none">미응시(3차시 대상)</option><option value="flag">이탈·차단 기록 있음</option>
+        <option value="">전체</option><option value="submitted">제출</option><option value="none">미응시(3차시 대상)</option><option value="flag">이탈·차단 기록 있음</option><option value="absent">미응시 처리된 학생</option>
       </select></div>
       <div class="spacer"></div>
       <button class="btn" type="button" id="btn-xlsx">엑셀 내려받기</button>
@@ -139,10 +139,11 @@
     <div class="card stack" id="review-card"></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>학번</th><th>상태</th><th class="num">정답 수</th><th class="num">점수</th><th>제출 시각</th><th class="num">이탈</th><th class="num">이탈 시간</th><th class="num">차단 시도</th><th class="num">복귀 직후 답</th><th>잠금</th><th>시간 조정</th><th></th></tr></thead>
+        <thead><tr><th>학번</th><th>학적</th><th>상태</th><th>미응시 처리</th><th class="num">정답 수</th><th class="num">원점수</th><th class="num">최종 점수</th><th>제출 시각</th><th class="num">이탈</th><th class="num">이탈 시간</th><th class="num">차단 시도</th><th class="num">복귀 직후 답</th><th>잠금</th><th>시간 조정</th><th></th></tr></thead>
         <tbody id="res-body"></tbody>
       </table>
     </div>
+    <p class="small muted"><strong>미응시 처리</strong>: 회차를 처음 닫을 때 응시하지 않은 재학생은 자동으로 체크됩니다. 체크된 학생이 나중에 응시하면 최종 점수 = 원점수의 90%를 가까운 짝수로(딱 중간이면 올림), 기본점보다 낮으면 기본점입니다. 체크를 끄면 원점수가 그대로 최종 점수가 됩니다.</p>
     <p class="small muted">'복귀 직후 답'은 화면 이탈에서 돌아온 뒤 20초 안에 답을 고른 횟수입니다. 의심이 가는 경우 '상세'에서 시간 순서를 확인하세요.</p>
     <details class="card">
       <summary>문항별 정답률</summary>
@@ -181,7 +182,7 @@
   <main class="wrap stack hidden" id="view-students">
     <div class="card stack">
       <h3>코드 발급</h3>
-      <p class="small muted">학번은 다섯 자리(학년 1 + 반 2 + 번호 2)입니다. 반마다 1번부터 최대 번호까지 모두 만들고, 빈 번호(자퇴·전학 등)는 '대상 아님'으로 표시하세요. 이미 있는 학번의 코드는 바뀌지 않습니다.</p>
+      <p class="small muted">학번은 다섯 자리(학년 1 + 반 2 + 번호 2)입니다. 반마다 1번부터 최대 번호까지 모두 만들고, 아래 목록에서 학적(자퇴·위탁·전출·휴학)을 고르면 응시 대상에서 자동으로 빠집니다. 이미 있는 학번의 코드는 바뀌지 않습니다.</p>
       <div class="row">
         <div style="width:110px"><label for="iss-grade">학년</label><input id="iss-grade" type="number" min="1" max="9" value="1"></div>
         <div style="width:110px"><label for="iss-classes">반 수</label><input id="iss-classes" type="number" min="1" max="30" value="8"></div>
@@ -196,7 +197,7 @@
       <button class="btn" type="button" id="btn-print-all">전체 코드표 인쇄</button>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>학번</th><th>개인 코드</th><th>응시 대상</th><th>상태</th><th></th></tr></thead>
+      <thead><tr><th>학번</th><th>개인 코드</th><th>학적</th><th>메모</th><th>응시 대상</th><th>상태</th><th></th></tr></thead>
       <tbody id="stu-body"></tbody>
     </table></div>
   </main>
