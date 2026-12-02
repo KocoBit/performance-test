@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261202a">
+<link rel="stylesheet" href="css/style.css?v=20261202b">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -52,6 +52,8 @@
   table.lean tr.alert:hover td { background: var(--bad-soft); }
   .legend { display: grid; gap: 4px; }
   table.lean .btn { white-space: nowrap; }
+  table.lean input.memo { padding: 6px 10px; font-size: .9rem; border-radius: 8px; min-width: 120px; }
+  table.lean td.code { font-family: ui-monospace, Consolas, monospace; font-size: 1rem; letter-spacing: .06em; }
   table.lean select.enroll { width: auto; padding: 5px 8px; font-size: .9rem; border-radius: 8px; cursor: pointer; }
   table.lean select.enroll.off { background: var(--warn-soft); color: var(--warn); border-color: #ecd3a6; font-weight: 700; }
   @media (max-width: 1000px) {
@@ -217,26 +219,39 @@
 
   <!-- 학생·코드 -->
   <main class="wrap stack hidden" id="view-students">
-    <div class="card stack">
-      <h3>코드 발급</h3>
-      <p class="small muted">학번은 다섯 자리(학년 1 + 반 2 + 번호 2)입니다. 반마다 1번부터 최대 번호까지 모두 만들고, 아래 목록에서 학적(자퇴·위탁·전출·휴학)을 고르면 응시 대상에서 자동으로 빠집니다. 이미 있는 학번의 코드는 바뀌지 않습니다.</p>
+    <div class="card row" style="align-items:flex-end">
+      <div><label>반</label><div class="sel-row" id="stu-class"></div></div>
+      <div class="spacer"></div>
+      <button class="btn" type="button" id="btn-print">이 반 코드표 인쇄</button>
+      <button class="btn" type="button" id="btn-print-all">전체 코드표 인쇄</button>
+    </div>
+    <div class="kpis" id="stu-kpis"></div>
+    <div class="row">
+      <div class="chips" id="stu-filter" role="group" aria-label="보기"></div>
+      <div class="spacer"></div>
+      <input type="search" id="stu-search" placeholder="학번 찾기" inputmode="numeric" style="width:150px;padding:8px 12px" aria-label="학번 찾기">
+    </div>
+    <div class="table-wrap fit">
+      <table class="lean">
+        <thead><tr><th>학번</th><th>개인 코드</th><th>학적</th><th>메모</th><th>응시 대상</th><th>1회</th><th>2회</th><th></th></tr></thead>
+        <tbody id="stu-body"></tbody>
+      </table>
+    </div>
+    <div class="legend small muted">
+      <div><strong>학적</strong> — 자퇴·위탁·전출·휴학을 고르면 응시 대상에서 자동으로 빠지고, 그 학생의 미응시 기록도 지워집니다. 기타는 대상에서 뺄지 물어봅니다. 재학으로 되돌리면 다시 대상이 됩니다.</div>
+      <div><strong>메모</strong> — 입력한 뒤 다른 곳을 누르면 저장됩니다. 학적에 마우스를 올려도 보입니다.</div>
+      <div><strong>코드 재발급</strong> — 코드가 새어 나갔거나 5번 틀려 잠긴 학생에게 씁니다. 이전 코드는 바로 쓸 수 없게 됩니다.</div>
+    </div>
+    <details class="card">
+      <summary>코드 발급(학기 초 한 번)</summary>
+      <p class="small muted" style="margin-top:10px">학번은 다섯 자리(학년 1 + 반 2 + 번호 2)입니다. 반마다 1번부터 최대 번호까지 모두 만듭니다. 이미 있는 학번의 코드는 바뀌지 않습니다.</p>
       <div class="row">
         <div style="width:110px"><label for="iss-grade">학년</label><input id="iss-grade" type="number" min="1" max="9" value="1"></div>
         <div style="width:110px"><label for="iss-classes">반 수</label><input id="iss-classes" type="number" min="1" max="30" value="8"></div>
         <div style="width:130px"><label for="iss-max">최대 번호</label><input id="iss-max" type="number" min="1" max="60" value="22"></div>
         <div style="align-self:flex-end"><button class="btn primary" type="button" id="btn-issue">코드 만들기</button></div>
       </div>
-    </div>
-    <div class="card row">
-      <div style="min-width:160px"><label for="stu-class">반</label><select id="stu-class"></select></div>
-      <div class="spacer"></div>
-      <button class="btn" type="button" id="btn-print">이 반 코드표 인쇄</button>
-      <button class="btn" type="button" id="btn-print-all">전체 코드표 인쇄</button>
-    </div>
-    <div class="table-wrap"><table>
-      <thead><tr><th>학번</th><th>개인 코드</th><th>학적</th><th>메모</th><th>응시 대상</th><th>상태</th><th></th></tr></thead>
-      <tbody id="stu-body"></tbody>
-    </table></div>
+    </details>
   </main>
 
   <!-- 설정 -->
@@ -296,12 +311,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261202a"></script>
+<script src="config.js?v=20261202b"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261202a"></script>
-<script src="js/admin.js?v=20261202a"></script>
+<script src="js/docx-parse.js?v=20261202b"></script>
+<script src="js/admin.js?v=20261202b"></script>
 </body>
 </html>

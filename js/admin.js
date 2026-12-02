@@ -694,52 +694,102 @@
   });
 
   // ---------- 학생·코드 ----------
-  let stuClass = 1;
+  let stuClass = null, stuFilter = '', stuData = null;
   async function initStudents() {
-    const sel = $('stu-class');
-    sel.innerHTML = '';
-    sel.append(...classList().map((c) => el('option', { value: c, selected: c === stuClass ? true : null }, `${c}반`)));
-    sel.onchange = () => { stuClass = Number(sel.value); renderStudents(); };
+    if (stuClass === null) stuClass = state.cls || 1;
+    renderStuClass();
     const { data: st } = await sb.from('settings').select('grade').eq('id', 1).single();
     if (st && st.grade) $('iss-grade').value = st.grade;
-    renderStudents();
+    loadStudents();
   }
-  async function renderStudents() {
-    const [{ data: stu }, { data: att }] = await Promise.all([
+  function renderStuClass() {
+    const ordered = [...state.myClasses.filter((c) => c <= state.classCount).sort((a, b) => a - b), ...classList().filter((c) => !state.myClasses.includes(c))];
+    selRow($('stu-class'), ordered, stuClass, (c) => (state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`), (c) => { stuClass = c; renderStuClass(); loadStudents(); });
+  }
+  $('stu-search').addEventListener('input', () => renderStudents());
+  async function loadStudents() {
+    const seq = (state.stuSeq = (state.stuSeq || 0) + 1);
+    const [{ data: stu }, { data: att }, { data: abs }] = await Promise.all([
       sb.from('students').select('*').eq('class_no', stuClass).order('student_no'),
       sb.from('attempts').select('student_no,round_no,status'),
+      sb.from('absences').select('student_no,round_no'),
     ]);
+    if (seq !== state.stuSeq) return;
+    stuData = (stu || []).map((s) => Object.assign(s, {
+      att: Object.fromEntries((att || []).filter((a) => a.student_no === s.student_no).map((a) => [a.round_no, a.status])),
+      abs: (abs || []).filter((a) => a.student_no === s.student_no).map((a) => a.round_no),
+    }));
+    renderStudents();
+  }
+  const STU_FILTERS = [
+    ['', '전체', () => true],
+    ['in', '응시 대상', (s) => !s.excluded],
+    ['out', '대상 아님', (s) => s.excluded],
+    ['locked', '잠긴 학생', (s) => s.locked_until && new Date(s.locked_until) > new Date()],
+  ];
+  function roundCell(s, n) {
+    if (s.excluded) return '';
+    const st = s.att[n], ab = s.abs.includes(n);
+    if (st === 'submitted') return badge(ab ? 'warn' : 'good', ab ? '제출(미응시 후)' : '제출');
+    if (st === 'in_progress') return badge('primary', '응시 중');
+    if (st === 'ready') return badge('primary', '입장');
+    if (ab) return badge('warn', '미응시');
+    return el('span', { class: 'sub' }, '—');
+  }
+  function renderStudents() {
+    const rows = stuData || [];
+    const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
+    const act = rows.filter((s) => !s.excluded);
+    $('stu-kpis').innerHTML = '';
+    $('stu-kpis').append(k('학생', rows.length), k('응시 대상', act.length), k('대상 아님', rows.length - act.length),
+      ...state.rounds.map((r) => k(`${r.round_no}회 제출`, `${act.filter((s) => s.att[r.round_no] === 'submitted').length}/${act.length}`)));
+    const fbox = $('stu-filter'); fbox.innerHTML = '';
+    STU_FILTERS.forEach(([key, label, fn]) => {
+      const n = rows.filter(fn).length;
+      if (key === 'locked' && !n) return;
+      fbox.append(el('button', { type: 'button', class: stuFilter === key ? 'on' : '', 'aria-pressed': String(stuFilter === key),
+        onclick: () => { stuFilter = key; renderStudents(); } }, label, el('span', { class: 'n' }, n)));
+    });
+    const f = (STU_FILTERS.find((x) => x[0] === stuFilter) || STU_FILTERS[0])[2];
+    const q = $('stu-search').value.replace(/\D/g, '');
+    const shown = rows.filter((s) => f(s) && (!q || s.student_no.includes(q)));
     const body = $('stu-body'); body.innerHTML = '';
-    if (!stu || !stu.length) { body.append(el('tr', {}, el('td', { colspan: 7, class: 'muted' }, '아직 코드가 없습니다. 위에서 코드를 만드세요.'))); return; }
-    stu.forEach((s) => {
-      const mine = (att || []).filter((a) => a.student_no === s.student_no);
-      // 학적: 자퇴·위탁·전출·휴학을 고르면 응시 대상에서 자동으로 빠짐(서버에서 처리)
-      const sel = el('select', { style: 'width:auto;padding:6px 8px' }, ['재학', '자퇴', '위탁', '전출', '휴학', '기타'].map((v) => el('option', { value: v, selected: v === s.enrollment ? true : null }, v)));
-      const memo = el('input', { type: 'text', value: s.note || '', placeholder: '예: 11/20 자퇴', style: 'padding:6px 8px;min-width:140px' });
-      const chk = el('input', { type: 'checkbox', checked: !s.excluded ? true : null, disabled: s.enrollment !== '기타' ? true : null, title: '기타일 때만 직접 바꿀 수 있습니다' });
-      const save = async (patch, msg) => {
-        const { data, error } = await sb.from('students').update(patch).eq('student_no', s.student_no).select('excluded,enrollment').single();
+    if (!rows.length) { body.append(el('tr', {}, el('td', { colspan: 8, class: 'muted', style: 'text-align:center;padding:28px' }, '아직 코드가 없습니다. 아래 \'코드 발급\'에서 만드세요.'))); return; }
+    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 8, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.')));
+    shown.forEach((s) => {
+      const locked = s.locked_until && new Date(s.locked_until) > new Date();
+      const memo = el('input', { type: 'text', class: 'memo', value: s.note || '', placeholder: s.enrollment && s.enrollment !== '재학' ? '예: 12/1 위탁 교육' : '', 'aria-label': `${s.student_no} 메모` });
+      memo.addEventListener('change', async () => {
+        const { error } = await sb.from('students').update({ note: memo.value.trim() || null }).eq('student_no', s.student_no);
         if (error) { toast('저장하지 못했습니다.'); return; }
-        Object.assign(s, data, patch);
-        chk.checked = !data.excluded; chk.disabled = data.enrollment !== '기타';
-        tr.className = data.excluded ? 'dim' : '';
-        toast(msg + (data.excluded ? ' · 응시 대상 아님' : ' · 응시 대상'));
-      };
-      sel.addEventListener('change', () => save({ enrollment: sel.value }, `${s.student_no} 학적 ${sel.value}`));
-      memo.addEventListener('change', () => save({ note: memo.value.trim() || null }, `${s.student_no} 메모 저장`));
-      chk.addEventListener('change', () => save({ excluded: !chk.checked }, `${s.student_no}`));
-      const tr = el('tr', { class: s.excluded ? 'dim' : '' },
-        el('td', {}, s.student_no), el('td', { class: 'mono' }, s.code),
-        el('td', {}, sel), el('td', {}, memo),
-        el('td', {}, el('label', { style: 'font-weight:400;margin:0' }, chk, ' 대상')),
-        el('td', { class: 'small' }, mine.map((a) => `${a.round_no}회 ${({ ready: '입장', in_progress: '응시 중', submitted: '제출' })[a.status]}`).join(', '),
-          s.locked_until && new Date(s.locked_until) > new Date() ? el('span', { class: 'badge warn' }, '잠김') : null),
-        el('td', {}, el('button', { class: 'btn sm', type: 'button', onclick: async () => {
-          if (!(await confirmBox('코드 다시 만들기', `${s.student_no}의 코드를 새로 만듭니다. 이전 코드는 쓸 수 없게 됩니다. (잠김도 풀립니다)`, '다시 만들기'))) return;
+        s.note = memo.value.trim() || null; toast(`${s.student_no} 메모 저장`);
+      });
+      let target;
+      if (s.enrollment === '기타') {
+        const chk = el('input', { type: 'checkbox', checked: !s.excluded ? true : null });
+        chk.addEventListener('change', async () => {
+          const { data, error } = await sb.from('students').update({ excluded: !chk.checked }).eq('student_no', s.student_no).select('excluded').single();
+          if (error) { toast('저장하지 못했습니다.'); loadStudents(); return; }
+          if (data.excluded) await sb.from('absences').delete().eq('student_no', s.student_no);
+          toast(`${s.student_no} ` + (data.excluded ? '응시 대상 아님' : '응시 대상')); loadStudents();
+        });
+        target = el('label', { title: '학적이 기타일 때만 직접 바꿀 수 있습니다' }, chk, el('span', { style: 'margin-left:6px' }, chk.checked ? '대상' : '대상 아님'));
+      } else {
+        target = s.excluded ? badge('', '대상 아님') : badge('good', '대상');
+      }
+      body.append(el('tr', { class: s.excluded ? 'dim' : '' },
+        el('td', { class: 'sno' }, s.student_no, locked ? el('span', { class: 'badge warn', style: 'margin-left:6px', title: '코드를 5번 틀려 10분 동안 잠김(재발급하면 풀림)' }, '잠김') : null),
+        el('td', { class: 'code' }, s.code),
+        el('td', {}, enrollSelect(s, () => { renderStudents(); loadStudents(); })),
+        el('td', {}, memo),
+        el('td', {}, target),
+        el('td', {}, roundCell(s, 1)),
+        el('td', {}, roundCell(s, 2)),
+        el('td', {}, el('div', { class: 'acts' }, el('button', { class: 'btn sm', type: 'button', onclick: async () => {
+          if (!(await confirmBox('코드 재발급', `${s.student_no}의 코드를 새로 만듭니다. 이전 코드는 쓸 수 없게 됩니다. (잠김도 풀립니다)`, '재발급'))) return;
           const r = await rpc('admin_reissue_code', { p_student_no: s.student_no });
-          if (r) { toast(`새 코드 ${r.code}`); renderStudents(); }
-        } }, '코드 재발급')));
-      body.append(tr);
+          if (r) { toast(`새 코드 ${r.code}`); loadStudents(); }
+        } }, '코드 재발급')))));
     });
   }
   $('btn-issue').addEventListener('click', async () => {
@@ -761,7 +811,7 @@
     });
     window.print();
   }
-  $('btn-print').addEventListener('click', () => printCodes([stuClass]));
+  $('btn-print').addEventListener('click', () => printCodes([stuClass || state.cls || 1]));
   $('btn-print-all').addEventListener('click', () => printCodes(classList()));
 
   // ---------- 설정 ----------
