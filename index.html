@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 응시</title>
-<link rel="stylesheet" href="css/style.css?v=20261202c">
+<link rel="stylesheet" href="css/style.css?v=20261202d">
 <style>
   body.exam { overflow: hidden; user-select: none; -webkit-user-select: none; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.05rem; }
@@ -99,6 +99,10 @@
     .omr { max-height: 34vh; }
     .q-card { padding: 18px; }
   }
+  #round-pick button:disabled { opacity: .45; cursor: not-allowed; }
+  .mk-opt { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-weight: 600; margin: 0; }
+  .mk-opt input { width: 22px; height: 22px; }
+  .mk-opt:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
   @media print { body * { display: none !important; } }
 </style>
 </head>
@@ -126,7 +130,9 @@
         <div class="tabs" id="round-pick">
           <button type="button" class="on" data-round="1">1회</button>
           <button type="button" data-round="2">2회</button>
+          <button type="button" data-round="mk">3차시(미응시)</button>
         </div>
+        <div id="round-note" class="small muted hidden" style="margin-top:6px"></div>
       </div>
       <div class="field">
         <label for="in-sno">학번 (5자리)</label>
@@ -143,6 +149,15 @@
       <div id="enter-msg" class="notice bad hidden" role="alert"></div>
       <button class="btn primary lg block" type="submit">입장하기</button>
     </form>
+
+    <div id="mk-pick" class="stack hidden">
+      <div><h2 style="margin:0">3차시 응시 회차 고르기</h2><p class="small muted" style="margin:4px 0 0" id="mk-sno"></p></div>
+      <p style="margin:0">미응시 처리된 회차만 나옵니다. 두 회차를 고르면 1회를 제출한 뒤 <strong>2회가 자동으로 이어서</strong> 시작합니다. 각 회차는 <strong>20문항 · 20분</strong>입니다.</p>
+      <div id="mk-list" class="stack"></div>
+      <div id="mk-msg" class="notice bad hidden" role="alert"></div>
+      <button class="btn primary lg block" type="button" id="btn-mk-go">이 회차로 입장</button>
+      <button class="btn block" type="button" id="btn-mk-back">처음으로</button>
+    </div>
 
     <form id="f-result" class="stack hidden" autocomplete="off">
       <div class="field">
@@ -165,7 +180,7 @@
     <div class="brand"><span class="brand-dot"></span><span id="g-title">수행평가</span></div>
     <h1 id="g-sno">학번</h1>
     <ul class="rule-list">
-      <li><strong id="g-count">20</strong>문항, 제한 시간 <strong id="g-min">20</strong>분입니다. <strong>교사가 시험을 시작하면 반 전체가 동시에</strong> 시작하고 동시에 끝납니다.</li>
+      <li id="g-rule1"><strong id="g-count">20</strong>문항, 제한 시간 <strong id="g-min">20</strong>분입니다. <strong>교사가 시험을 시작하면 반 전체가 동시에</strong> 시작하고 동시에 끝납니다.</li>
       <li>답은 고를 때마다 자동으로 저장됩니다.</li>
       <li>시험은 <strong>전체 화면</strong>으로 진행되며, Alt+Tab·윈도우 키는 막힙니다.</li>
       <li>다른 창으로 나가거나 전체 화면을 벗어나면 <strong>문제가 가려지고, 기록되어 교사 화면에 바로 표시</strong>됩니다.</li>
@@ -252,8 +267,8 @@
 
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 
-<script src="config.js?v=20261202c"></script>
+<script src="config.js?v=20261202d"></script>
 <script src="vendor/supabase.js"></script>
-<script src="js/student.js?v=20261202c"></script>
+<script src="js/student.js?v=20261202d"></script>
 </body>
 </html>

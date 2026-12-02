@@ -141,12 +141,17 @@
   }
 
   // ---------- 수업 운영 ----------
-  let openSessions = [];
+  let openSessions = [], openMakeups = [];
   async function initRun() {
-    const { data } = await sb.from('class_sessions').select('round_no,class_no,is_open');
+    const [{ data }, { data: mk }] = await Promise.all([
+      sb.from('class_sessions').select('round_no,class_no,is_open'),
+      sb.from('makeup_sessions').select('class_no,is_open'),
+    ]);
     openSessions = (data || []).filter((s) => s.is_open);
-    const isOpen = (r, c) => openSessions.some((s) => s.round_no === r && s.class_no === c);
-    selRow($('run-round'), state.rounds.map((r) => r.round_no), state.round, (n) => `${n}회`, (n) => { state.round = n; initRun(); });
+    openMakeups = (mk || []).filter((s) => s.is_open).map((s) => s.class_no);
+    const isOpen = (r, c) => (state.runMk ? openMakeups.includes(c) : openSessions.some((s) => s.round_no === r && s.class_no === c));
+    selRow($('run-round'), [...state.rounds.map((r) => r.round_no), 'mk'], state.runMk ? 'mk' : state.round, (n) => (n === 'mk' ? '3차시(미응시자)' : `${n}회`),
+      (n) => { if (n === 'mk') state.runMk = true; else { state.runMk = false; state.round = n; } initRun(); });
     const ordered = [...state.myClasses.filter((c) => c <= state.classCount).sort((a, b) => a - b), ...classList().filter((c) => !state.myClasses.includes(c))];
     selRow($('run-class'), ordered, state.cls, (c) => (state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`), (c) => { state.cls = c; initRun(); },
       (c) => (isOpen(state.round, c) ? el('span', { class: 'dot', title: '열림' }) : null));
@@ -208,13 +213,107 @@
           el('span', { class: 'small muted' }, '닫으면 푸는 중인 답안이 자동 제출되고, 이 반 학생에게 점수가 공개됩니다. 응시하지 않은 학생은 미응시로 자동 처리됩니다.'),
           el('div', { class: 'spacer' }),
           el('button', { class: 'btn danger solid', type: 'button', onclick: closeSession }, '회차 닫기 (수업 끝)')));
+    } else if (sess && sess.closed_at) {
+      title.style.margin = '0';
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge' }, `끝남 · ${fmtTime(sess.closed_at)} 닫음`)),
+        el('div', { class: 'notice' }, `${state.cls}반 ${state.round}회는 끝났습니다. 학생 화면에서도 이 회차는 고를 수 없습니다. 빠진 학생은 위의 '3차시(미응시자)'에서 응시합니다.`),
+        el('div', { class: 'row' }, el('span', { class: 'small muted' }, '기기 고장 등으로 이 반 전체가 다시 봐야 할 때만 씁니다. 이미 제출한 학생은 다시 열어도 들어올 수 없습니다.'),
+          el('div', { class: 'spacer' }),
+          el('button', { class: 'btn sm', type: 'button', onclick: async () => {
+            if (await confirmBox('다시 열기(비상)', `${state.cls}반 ${state.round}회를 다시 엽니다. 미응시자 시험은 '3차시(미응시자)'로 하세요. 정말 다시 열까요?`, '다시 열기', true)) openSession();
+          } }, '다시 열기(비상)')));
     } else {
       card.append(title,
-        el('div', { class: 'badge' }, sess && sess.closed_at ? `닫힘 · ${fmtTime(sess.closed_at)}` : '아직 열지 않음'),
-        el('p', { class: 'small muted' }, '수업을 시작할 때 엽니다. 학생이 입장해 준비를 마치면 \'시험 시작\'으로 다 같이 시작합니다. 이미 제출한 학생은 다시 열어도 입장할 수 없어, 3차시 미응시자 시험에도 그대로 쓰면 됩니다.'),
+        el('div', { class: 'badge' }, '아직 열지 않음'),
+        el('p', { class: 'small muted' }, '수업을 시작할 때 엽니다. 학생이 입장해 준비를 마치면 \'시험 시작\'으로 다 같이 시작합니다.'),
         el('button', { class: 'btn good lg block', type: 'button', onclick: openSession }, '회차 열기 (수업 시작)'));
     }
   }
+  // ---------- 3차시(미응시자) ----------
+  async function refreshMakeup() {
+    $('run-hide-none').parentElement.classList.add('hidden');
+    $('run-head').innerHTML = '<tr><th>학번</th><th>회차</th><th>상태</th><th>진행</th><th>감독 기록</th><th></th></tr>';
+    const r = await rpc('admin_makeup_monitor', { p_class: state.cls });
+    if (!r) return;
+    state.endAt = null;
+    const rows = r.students || [];
+    renderMakeupCard(r.session, rows);
+    const all = rows.flatMap((s) => (s.rounds || []).map((x) => Object.assign({ student_no: s.student_no, locked: s.locked }, x)));
+    const todo = all.filter((x) => !(x.status === 'submitted' && !x.makeup));   // 정규로 이미 낸 회차는 제외
+    const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
+    const sessOpen = r.session && r.session.is_open;
+    $('run-kpis').innerHTML = '';
+    $('run-kpis').append(k('대상 학생', new Set(todo.map((x) => x.student_no)).size), k('대상 회차(1회 / 2회)', `${todo.filter((x) => x.round_no === 1).length} / ${todo.filter((x) => x.round_no === 2).length}`),
+      k('응시 중', todo.filter((x) => x.status === 'in_progress').length), k('제출', todo.filter((x) => x.status === 'submitted').length),
+      k('지금 이탈 중', todo.filter((x) => x.status === 'in_progress' && x.away).length), k(sessOpen ? '아직 시작 안 함' : '응시 안 함', todo.filter((x) => x.status === 'none' || x.status === 'ready').length));
+    $('run-updated').textContent = `· ${new Date().toLocaleTimeString('ko-KR')} 갱신`;
+    const body = $('run-body'); body.innerHTML = '';
+    if (!todo.length) body.append(el('tr', {}, el('td', { colspan: 6, class: 'muted', style: 'text-align:center;padding:28px' }, '이 반에는 미응시 처리된 학생이 없습니다.')));
+    todo.forEach((x, i) => {
+      let [label, cls] = STATUS[x.status] || [x.status, ''];
+      if (x.status === 'none') label = '시작 전';
+      if (x.status === 'ready') label = x.ready ? '준비 완료' : '입장';
+      if (x.status === 'in_progress' && x.away) { label = '이탈 중'; cls = 'bad'; }
+      if (x.status === 'submitted' && x.submit_reason && x.submit_reason !== 'manual') label += x.submit_reason === 'timeout' ? '(시간 끝)' : '(마감)';
+      const flags = [];
+      if (x.leaves) flags.push(badge('bad', `이탈 ${x.leaves}회`, '시험 화면을 벗어난 횟수(전체 화면 해제 포함)'));
+      if (x.blocked) flags.push(badge('bad', `차단 ${x.blocked}`, '복사·붙여넣기·우클릭·인쇄·단축키 시도'));
+      if (x.device_conflicts) flags.push(badge('bad', `다른 기기 ${x.device_conflicts}`, '다른 기기로 접속을 시도함'));
+      if (x.status === 'in_progress' && !x.online) flags.push(badge('warn', '접속 끊김', '25초 넘게 신호가 없음(와이파이·절전 확인)'));
+      if (x.extra_seconds) flags.push(badge('primary', `시간 +${Math.round(x.extra_seconds / 60)}분`, '시간 복구·연장 적용됨'));
+      const first = i === 0 || todo[i - 1].student_no !== x.student_no;
+      body.append(el('tr', { class: x.status === 'in_progress' && x.away ? 'alert' : '' },
+        el('td', { class: 'sno' }, first ? x.student_no : '', first && x.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px' }, '잠김') : null),
+        el('td', {}, badge('', `${x.round_no}회`, x.absent_reason || null)),
+        el('td', {}, el('span', { class: 'badge ' + cls }, label)),
+        el('td', {}, x.total ? [el('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, `${x.answered}/${x.total} 문항`),
+          x.status === 'in_progress' ? el('div', { class: 'sub' }, `남은 시간 ${mmss(x.remaining)}`) : (x.status === 'submitted' && x.score != null ? el('div', { class: 'sub' }, `원점수 ${x.score}`) : null)] : ''),
+        el('td', {}, flags.length ? el('div', { class: 'flags' }, flags) : (x.attempt_id && x.status !== 'none' ? el('span', { class: 'sub' }, '기록 없음') : '')),
+        el('td', {}, actionButtons(x))));
+    });
+  }
+  function renderMakeupCard(sess, rows) {
+    const card = $('session-card'); card.innerHTML = '';
+    const title = el('h3', { style: 'margin:0' }, `3차시(미응시자) · ${state.cls}반`);
+    state.lastPin = sess && sess.is_open ? sess.pin : null;
+    const todoStudents = (rows || []).filter((s) => (s.rounds || []).some((x) => x.status !== 'submitted' || x.makeup));
+    if (sess && sess.is_open) {
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge good' }, '열림 · 이 반 미응시자만 입장 가능'),
+        el('div', { class: 'spacer' }), el('span', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`)));
+      const pinBlock = el('div', { class: 'sess-pin' }, el('div', { class: 'muted small' }, '입장 암호 (칠판에 적어 주세요)'), el('div', { class: 'pin-box' }, sess.pin));
+      const guide = el('div', { class: 'small', style: 'line-height:1.7' },
+        el('div', {}, '학생은 회차에서 ', el('strong', {}, '3차시(미응시자)'), '를 고르고 입장합니다.'),
+        el('div', {}, '미응시 처리된 회차만 고를 수 있고, ', el('strong', {}, '학생마다 시작한 때부터 20분'), '입니다.'),
+        el('div', {}, '두 회차를 고른 학생은 1회를 내면 ', el('strong', {}, '2회가 자동으로 이어서'), ' 시작합니다(각 20분).'));
+      if (!sess.started_at) {
+        card.append(el('div', { class: 'sess-grid' }, pinBlock, guide),
+          el('button', { class: 'btn primary lg block', type: 'button', onclick: async () => {
+            if (!(await confirmBox('3차시 시작', '입장한 학생부터 문제가 나타납니다. 시간은 학생마다 시작한 때부터 흐르므로, 늦게 온 학생도 온전히 20분을 받습니다. 시작할까요?', '시작'))) return;
+            const r = await rpc('admin_makeup_start', { p_class: state.cls });
+            if (r && r.ok) { toast('3차시를 시작했습니다.'); refreshMonitor(); }
+          } }, '시험 시작 (학생마다 20분)'));
+      } else {
+        card.append(el('div', { class: 'sess-grid' }, pinBlock, guide),
+          el('div', { class: 'notice good' }, `진행 중 · ${new Date(sess.started_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 시작 · 학생별 남은 시간은 아래 감독 표에서 보세요.`));
+      }
+      card.append(el('div', { class: 'row' },
+        el('span', { class: 'small muted' }, '닫으면 푸는 중인 회차는 지금까지 고른 답으로 제출되고, 시작하지 않은 회차는 미응시로 남습니다. 3차시 점수는 닫을 때 공개됩니다.'),
+        el('div', { class: 'spacer' }),
+        el('button', { class: 'btn danger solid', type: 'button', onclick: async () => {
+          if (!(await confirmBox('3차시를 닫을까요?', `${state.cls}반 3차시를 닫습니다. 푸는 중인 학생은 지금까지 고른 답으로 제출되고, 3차시 점수가 공개됩니다.`, '닫기', true))) return;
+          const r = await rpc('admin_makeup_close', { p_class: state.cls });
+          if (r && r.ok) { toast(`닫았습니다. 자동 제출 ${r.auto_submitted}건`); initRun(); }
+        } }, '3차시 닫기 (수업 끝)')));
+    } else {
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge' }, sess && sess.closed_at ? `닫힘 · ${fmtTime(sess.closed_at)}` : '아직 열지 않음')),
+        el('p', { class: 'small muted', style: 'margin:0' }, `1·2회에서 미응시 처리된 학생이 한 시간에 응시합니다. 입장 암호는 하나이고, 학생은 자기가 빠진 회차만 고를 수 있습니다. 지금 대상: ${todoStudents.length}명.`),
+        el('button', { class: 'btn good lg block', type: 'button', disabled: todoStudents.length ? null : true, onclick: async () => {
+          const r = await rpc('admin_makeup_open', { p_class: state.cls });
+          if (r && r.ok) { toast(`입장 암호 ${r.pin}`); initRun(); }
+        } }, todoStudents.length ? '3차시 열기 (수업 시작)' : '대상 학생이 없습니다'));
+    }
+  }
+
   // 반 전체 카운트다운(서버 시각 기준)
   function tickCountdown() {
     const box = $('class-countdown');
@@ -253,6 +352,9 @@
     none: ['미입장', ''], ready: ['입장', 'primary'], in_progress: ['응시 중', 'primary'], submitted: ['제출', 'good'],
   };
   async function refreshMonitor() {
+    if (state.runMk) return refreshMakeup();
+    $('run-hide-none').parentElement.classList.remove('hidden');
+    $('run-head').innerHTML = '<tr><th>학번</th><th>학적</th><th>상태</th><th>미응시 처리</th><th>진행</th><th>감독 기록</th><th></th></tr>';
     const r = await rpc('admin_monitor', { p_round: state.round, p_class: state.cls });
     if (!r) return;
     state.clockOffset = new Date(r.server_now).getTime() - Date.now();
@@ -345,7 +447,7 @@
           const r = await rpc('admin_allow_device', { p_attempt: s.attempt_id }); if (r) { toast('승인했습니다. 새 기기에서 다시 입장하면 됩니다.'); refreshMonitor(); }
         } } }, '기기 승인'));
     }
-    if (s.attempt_id) box.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, refreshMonitor) }, '재응시'));
+    if (s.attempt_id) box.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(s.round_no || state.round, s.student_no, refreshMonitor) }, '재응시'));
     return box;
   }
 
@@ -367,7 +469,7 @@
     $('join-short').textContent = short;
     $('join-url').textContent = short ? base : base.replace(/^https?:\/\//, '');
     $('join-url').style.fontSize = short ? '1.1rem' : '2rem';
-    $('join-pin').textContent = state.lastPin ? `${state.cls}반 입장 암호  ${state.lastPin}` : '';
+    $('join-pin').textContent = state.lastPin ? `${state.cls}반${state.runMk ? ' 3차시' : ''} 입장 암호  ${state.lastPin}` : '';
     $('join').classList.remove('hidden');
     try { await document.documentElement.requestFullscreen(); } catch (e) {}
   }

@@ -19,6 +19,8 @@
     NO_QUESTIONS: '문항이 준비되지 않았습니다. 교사에게 알려 주세요.',
     SESSION: '응시 정보가 만료되었습니다. 다시 입장해 주세요.',
     BAD_INPUT: '입력이 올바르지 않습니다.',
+    NO_MAKEUP: '미응시 처리된 회차가 없습니다. 3차시 응시 대상이 아니면 교사에게 문의하세요.',
+    ROUND_CLOSED: '우리 반은 이 회차가 끝났습니다. 빠진 학생은 \'3차시(미응시)\'를 고르세요.',
   };
   const errText = (r) => {
     let t = ERRORS[r && r.error] || '연결에 문제가 있습니다. 잠시 뒤 다시 시도하세요.';
@@ -79,10 +81,34 @@
 
   // ---------- 입장 ----------
   let round = 1;
-  document.querySelectorAll('#round-pick button').forEach((b) => b.addEventListener('click', () => {
-    round = Number(b.dataset.round);
+  const pickRound = (b) => {
+    round = b.dataset.round === 'mk' ? 'mk' : Number(b.dataset.round);
     document.querySelectorAll('#round-pick button').forEach((x) => x.classList.toggle('on', x === b));
-  }));
+  };
+  document.querySelectorAll('#round-pick button').forEach((b) => b.addEventListener('click', () => pickRound(b)));
+  // 학번을 다 넣으면 우리 반 회차 상태를 보고, 끝난 회차는 고를 수 없게
+  let roundState = null;
+  async function checkRounds() {
+    const sno = $('in-sno').value;
+    const btns = [...document.querySelectorAll('#round-pick button')];
+    if (sno.length !== 5) { roundState = null; btns.forEach((b) => { b.disabled = false; b.textContent = b.dataset.round === 'mk' ? '3차시(미응시)' : `${b.dataset.round}회`; }); $('round-note').classList.add('hidden'); return; }
+    const r = await rpc('student_round_state', { p_student_no: sno });
+    if (!r || !r.ok || sno !== $('in-sno').value) return;
+    roundState = r;
+    btns.forEach((b) => {
+      if (b.dataset.round === 'mk') { b.disabled = false; b.textContent = r.makeup ? '3차시(미응시) · 열림' : '3차시(미응시)'; return; }
+      const st = (r.rounds || {})[b.dataset.round];
+      b.disabled = st === 'closed';
+      b.textContent = `${b.dataset.round}회` + (st === 'closed' ? ' · 끝남' : st === 'open' ? ' · 열림' : '');
+    });
+    const cur = btns.find((b) => b.classList.contains('on'));
+    if (cur && cur.disabled) pickRound(btns.find((b) => !b.disabled && (b.dataset.round === 'mk' ? r.makeup : r.rounds[b.dataset.round] === 'open')) || btns.find((b) => b.dataset.round === 'mk'));
+    else if (r.makeup && !Object.values(r.rounds || {}).includes('open')) pickRound(btns.find((b) => b.dataset.round === 'mk'));
+    const closed = Object.entries(r.rounds || {}).filter(([, v]) => v === 'closed').map(([k]) => `${k}회`);
+    $('round-note').textContent = closed.length ? `우리 반은 ${closed.join('·')}가 끝났습니다. 빠진 학생은 '3차시(미응시)'를 고르세요.` : '';
+    $('round-note').classList.toggle('hidden', !closed.length);
+  }
+  $('in-sno').addEventListener('input', () => checkRounds());
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
     $('f-enter').classList.toggle('hidden', b.dataset.tab !== 'exam');
@@ -94,7 +120,10 @@
   $('f-enter').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const btn = ev.submitter || $('f-enter').querySelector('button[type=submit]');
-    btn.disabled = true; showMsg($('enter-msg'), '');
+    showMsg($('enter-msg'), '');
+    if (round === 'mk') { btn.disabled = true; await makeupEnter(); btn.disabled = false; return; }
+    if (roundState && (roundState.rounds || {})[String(round)] === 'closed') { showMsg($('enter-msg'), ERRORS.ROUND_CLOSED); return; }
+    btn.disabled = true;
     const r = await rpc('student_enter', {
       p_round: round, p_student_no: $('in-sno').value, p_code: $('in-code').value,
       p_pin: $('in-pin').value, p_device: deviceId(), p_lockdown: inLockdown(),
@@ -108,6 +137,60 @@
     else showGuide();
   });
 
+  // ---------- 3차시(미응시자): 빠진 회차 고르기 → 차례로 ----------
+  let mkCred = null;
+  async function makeupEnter() {
+    mkCred = { sno: $('in-sno').value, code: $('in-code').value, pin: $('in-pin').value };
+    const r = await rpc('student_makeup_enter', { p_student_no: mkCred.sno, p_code: mkCred.code, p_pin: mkCred.pin, p_device: deviceId(), p_lockdown: inLockdown(), p_rounds: null });
+    if (!r || !r.ok) { mkCred = null; showMsg($('enter-msg'), errText(r)); return; }
+    $('mk-sno').textContent = `학번 ${r.student_no}`;
+    const list = $('mk-list'); list.innerHTML = '';
+    r.rounds.forEach((x) => {
+      const lab = document.createElement('label'); lab.className = 'mk-opt';
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.value = x.round_no;
+      const tx = document.createElement('span'); tx.textContent = `${x.title} · ${x.question_count}문항 · ${x.duration_min}분${x.started ? ' (푸는 중)' : ''}`;
+      lab.append(cb, tx); list.appendChild(lab);
+    });
+    showMsg($('mk-msg'), '');
+    $('f-enter').classList.add('hidden'); document.querySelector('#scr-enter .tabs[role=tablist]').classList.add('hidden');
+    $('mk-pick').classList.remove('hidden');
+  }
+  function closePick() {
+    mkCred = null; $('mk-pick').classList.add('hidden'); $('f-enter').classList.remove('hidden');
+    document.querySelector('#scr-enter .tabs[role=tablist]').classList.remove('hidden');
+  }
+  $('btn-mk-back').addEventListener('click', () => { closePick(); $('in-code').value = ''; $('in-pin').value = ''; });
+  $('btn-mk-go').addEventListener('click', async () => {
+    const picks = [...document.querySelectorAll('#mk-list input:checked')].map((x) => Number(x.value));
+    if (!picks.length) { showMsg($('mk-msg'), '응시할 회차를 하나 이상 고르세요.'); return; }
+    $('btn-mk-go').disabled = true;
+    const r = await rpc('student_makeup_enter', { p_student_no: mkCred.sno, p_code: mkCred.code, p_pin: mkCred.pin, p_device: deviceId(), p_lockdown: inLockdown(), p_rounds: picks });
+    $('btn-mk-go').disabled = false;
+    if (!r || !r.ok) { showMsg($('mk-msg'), errText(r)); return; }
+    const q = r.attempts.map((a) => ({ token: a.token, round: a.round_no, title: a.title, sno: r.student_no, minutes: a.duration_min, count: a.question_count, makeup: true, status: a.status }));
+    session = Object.assign({}, q[0], { next: q.slice(1) });
+    saveSession();
+    closePick(); $('in-code').value = ''; $('in-pin').value = '';
+    if (session.status === 'in_progress') startExam(true); else showGuide();
+  });
+  // 다음 회차로(3차시에 두 회차를 고른 학생): 전체 화면은 그대로 두고 잠깐 안내 뒤 시작
+  function goNextRound() {
+    const rest = session.next || [];
+    const nx = rest[0];
+    examActive = false;
+    clearInterval(tickTimer); clearInterval(beatTimer);
+    $('cover').classList.add('hidden'); $('modal').classList.add('hidden');
+    try { localStorage.removeItem(flagKey()); } catch (e) {}
+    items = []; cur = 0; queue = []; flags = new Set();
+    session = Object.assign({}, nx, { next: rest.slice(1) });
+    saveSession();
+    $('done-msg').textContent = `제출했습니다. 이어서 ${nx.title} (${nx.count}문항 · ${nx.minutes}분)이 곧 시작됩니다. 전체 화면을 그대로 두세요.`;
+    show('scr-done');
+    $('btn-home').classList.add('hidden');
+    let n = 5; $('done-count').textContent = n;
+    const t = setInterval(() => { n--; $('done-count').textContent = n; if (n <= 0) { clearInterval(t); $('btn-home').classList.remove('hidden'); startExam(false); } }, 1000);
+  }
+
   // ---------- 대기: 교사가 '시험 시작'을 누를 때까지 ----------
   let waitTimer = null, waiting = false, startedState = false;
   const mmssTxt = (sec) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
@@ -116,6 +199,9 @@
     $('g-sno').textContent = session.sno;
     $('g-count').textContent = session.count;
     $('g-min').textContent = session.minutes;
+    $('g-rule1').innerHTML = session.makeup
+      ? `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. 3차시는 <strong>내가 시작한 때부터</strong> 시간이 흐릅니다.` + ((session.next || []).length ? ` 제출하면 <strong>${session.next[0].title}</strong>가 자동으로 이어서 시작됩니다.` : '')
+      : `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. <strong>교사가 시험을 시작하면 반 전체가 동시에</strong> 시작하고 동시에 끝납니다.`;
     showMsg($('guide-msg'), '');
     $('wait-box').classList.add('hidden'); $('late-box').classList.add('hidden');
     $('btn-start').classList.remove('hidden'); $('btn-start').disabled = false;
@@ -124,7 +210,9 @@
     if (w && w.ok && w.started) {
       // 이미 시작된 뒤에 들어온 학생: 남은 시간만
       startedState = true;
-      $('late-box').textContent = `시험이 이미 시작되었습니다. 남은 시간 ${mmssTxt(w.remaining || 0)} — 아래 버튼을 누르면 바로 시작합니다.`;
+      $('late-box').textContent = w.individual
+        ? `시험이 시작되었습니다. 아래 버튼을 누르면 바로 시작하고, 그때부터 ${mmssTxt(w.remaining || 0)}이 주어집니다.`
+        : `시험이 이미 시작되었습니다. 남은 시간 ${mmssTxt(w.remaining || 0)} — 아래 버튼을 누르면 바로 시작합니다.`;
       $('late-box').classList.remove('hidden');
       $('btn-start').textContent = '바로 시작';
     } else if (w && !w.ok && w.error === 'ALREADY_SUBMITTED') {
@@ -192,6 +280,7 @@
     if (!r || !r.ok) {
       if (r && r.error === 'ALREADY_SUBMITTED') { finish('submitted'); return; }
       if (r && r.error === 'WAITING') { showGuide(); return; }
+      if (!resume && session && session.makeup && r && (r.error === 'NOT_OPEN' || r.error === 'SESSION')) { session.next = []; finish('closed'); return; }
       if (resume) { clearSession(); show('scr-enter'); showMsg($('enter-msg'), errText(r)); }
       else showMsg($('guide-msg'), errText(r));
       return;
@@ -516,10 +605,13 @@
     if (!r || !r.ok) {
       if (r && r.error === 'NET' && !auto) { examActive = true; toast('제출하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'); return; }
     }
+    if (session && session.makeup && (session.next || []).length) { goNextRound(); return; }
     finish(auto ? 'timeout' : 'submitted');
   }
 
   function finish(reason) {
+    if (session && session.makeup && (session.next || []).length) { goNextRound(); return; }
+    const mk = !!(session && session.makeup);
     stopWait();
     examActive = false;
     clearInterval(tickTimer); clearInterval(beatTimer);
@@ -533,13 +625,15 @@
       : reason === 'timeout'
         ? '시간이 끝나 그때까지 고른 답으로 제출되었습니다. 점수는 마감 뒤 \'결과 확인\'에서 볼 수 있습니다.'
         : '답안이 제출되었습니다. 점수는 시험이 마감된 뒤 \'결과 확인\'에서 볼 수 있습니다.';
+    if (mk) $('done-msg').textContent += ' (3차시 점수는 3차시가 끝난 뒤 공개됩니다.)';
+    $('btn-home').classList.remove('hidden');
     show('scr-done');
     let n = 10; $('done-count').textContent = n;
     const t = setInterval(() => { n--; $('done-count').textContent = n; if (n <= 0) { clearInterval(t); goHome(); } }, 1000);
     $('btn-home').onclick = () => { clearInterval(t); goHome(); };
   }
   function goHome() {
-    $('in-sno').value = ''; $('in-code').value = ''; $('in-pin').value = '';
+    $('in-sno').value = ''; $('in-code').value = ''; $('in-pin').value = ''; checkRounds();
     showMsg($('enter-msg'), ''); show('scr-enter');
   }
 
