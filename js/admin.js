@@ -164,7 +164,7 @@
       $('qr').innerHTML = qr.createSvgTag({ scalable: true, margin: 2 });
     } catch (e) { $('qr').textContent = ''; }
     await refreshMonitor();
-    state.monitorTimer = setInterval(() => { if (!document.hidden) refreshMonitor(); }, 3000);
+    state.monitorTimer = setInterval(() => { if (!document.hidden && !state.pauseMonitor) refreshMonitor(); }, 3000);
   }
   $('run-hide-none').addEventListener('change', () => refreshMonitor());
 
@@ -288,6 +288,7 @@
       if (s.attempt_id && s.lockdown) flags.push(badge('good', '잠금', '테스트 응시 잠금 모드로 응시'));
       const tr = el('tr', { class: s.excluded ? 'dim' : (s.status === 'in_progress' && s.away ? 'alert' : '') },
         el('td', { class: 'sno' }, s.student_no, s.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px', title: '코드를 5번 틀려 10분 동안 잠김' }, '잠김') : null),
+        el('td', {}, enrollSelect(s, refreshMonitor)),
         el('td', {}, el('span', { class: 'badge ' + cls }, label)),
         el('td', {}, absentBox(s, refreshMonitor)),
         el('td', {}, s.total ? [el('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, `${s.answered}/${s.total} 문항`),
@@ -296,6 +297,36 @@
         el('td', {}, actionButtons(s)));
       body.appendChild(tr);
     });
+  }
+  // 학적 바로 바꾸기(수업 운영). 자퇴·위탁·전출·휴학 → 응시 대상 아님, 재학 → 대상, 기타 → 대상 여부를 물어봄
+  const ENROLL = ['재학', '자퇴', '위탁', '전출', '휴학', '기타'];
+  function enrollSelect(s, after) {
+    const sel = el('select', { class: 'enroll' + (s.enrollment && s.enrollment !== '재학' ? ' off' : ''), 'aria-label': `${s.student_no} 학적` },
+      ENROLL.map((v) => el('option', { value: v, selected: v === (s.enrollment || '재학') ? true : null }, v)));
+    sel.addEventListener('focus', () => { state.pauseMonitor = true; });
+    sel.addEventListener('blur', () => { state.pauseMonitor = false; });
+    sel.addEventListener('change', async () => {
+      const v = sel.value, patch = { enrollment: v };
+      const done = () => { state.pauseMonitor = false; after(); };
+      let out;
+      if (v === '기타') {
+        out = await confirmBox(`${s.student_no} 학적: 기타`, '응시 대상에서 뺄까요? 빼면 미응시 처리 대상에서도 제외되고, 이 학생의 미응시 기록은 지워집니다.', '대상에서 빼기');
+        patch.excluded = out;
+      } else {
+        out = v !== '재학';
+      }
+      if (v !== '재학') {
+        const memo = prompt(`${s.student_no} 학적을 '${v}'(으)로 바꿉니다. 메모를 남길까요? (선택, 예: 12/1 위탁 교육)\n취소를 누르면 바꾸지 않습니다.`, '');
+        if (memo === null) { done(); return; }
+        if (memo.trim()) patch.note = memo.trim();
+      }
+      const { data, error } = await sb.from('students').update(patch).eq('student_no', s.student_no).select('excluded').single();
+      if (error) { toast('저장하지 못했습니다.'); done(); return; }
+      if (data.excluded) await sb.from('absences').delete().eq('student_no', s.student_no);
+      toast(`${s.student_no} 학적 ${v}` + (data.excluded ? ' · 응시 대상 아님' : ' · 응시 대상'));
+      done();
+    });
+    return sel;
   }
   const badge = (cls, text, title) => el('span', { class: 'badge ' + cls, title: title || null }, text);
 
@@ -526,7 +557,7 @@
   // 미응시 처리 체크 칸(수업 운영·결과 공용). 대상 아님(학적)인 학생은 학적을 재학으로 바꿔야 체크할 수 있음
   function absentBox(s, after) {
     if (s.excluded) {
-      return el('span', { class: 'sub', title: '응시 대상이 아니라 미응시 처리를 할 수 없습니다. 대상이 맞다면 학생·코드 화면에서 학적을 재학으로 바꾸세요.' }, '학적 변경 후 가능');
+      return el('span', { class: 'sub', title: '응시 대상이 아니라 미응시 처리를 할 수 없습니다. 대상이 맞다면 학적을 재학으로 바꾸세요(수업 운영의 학적 칸 또는 학생·코드 화면).' }, '학적 변경 후 가능');
     }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
     chk.addEventListener('change', () => setAbsent(s, chk.checked, after));
