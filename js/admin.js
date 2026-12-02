@@ -301,7 +301,7 @@
   // 학적 바로 바꾸기(수업 운영). 자퇴·위탁·전출·휴학 → 응시 대상 아님, 재학 → 대상, 기타 → 대상 여부를 물어봄
   const ENROLL = ['재학', '자퇴', '위탁', '전출', '휴학', '기타'];
   function enrollSelect(s, after) {
-    const sel = el('select', { class: 'enroll' + (s.enrollment && s.enrollment !== '재학' ? ' off' : ''), 'aria-label': `${s.student_no} 학적` },
+    const sel = el('select', { class: 'enroll' + (s.enrollment && s.enrollment !== '재학' ? ' off' : ''), 'aria-label': `${s.student_no} 학적`, title: s.note || null },
       ENROLL.map((v) => el('option', { value: v, selected: v === (s.enrollment || '재학') ? true : null }, v)));
     sel.addEventListener('focus', () => { state.pauseMonitor = true; });
     sel.addEventListener('blur', () => { state.pauseMonitor = false; });
@@ -323,6 +323,8 @@
       const { data, error } = await sb.from('students').update(patch).eq('student_no', s.student_no).select('excluded').single();
       if (error) { toast('저장하지 못했습니다.'); done(); return; }
       if (data.excluded) await sb.from('absences').delete().eq('student_no', s.student_no);
+      const upd = Object.assign({ enrollment: v, excluded: data.excluded }, patch.note ? { note: patch.note } : {}, data.excluded ? { absent: false } : {});
+      [s, (state.results || []).find((x) => x.student_no === s.student_no)].forEach((o) => o && Object.assign(o, upd));
       toast(`${s.student_no} 학적 ${v}` + (data.excluded ? ' · 응시 대상 아님' : ' · 응시 대상'));
       done();
     });
@@ -451,7 +453,9 @@
     selRow($('res-round'), state.rounds.map((r) => r.round_no), state.round, (n) => `${n}회`, (n) => { state.round = n; initResults(); });
     if (state.resCls === undefined) state.resCls = state.cls;
     renderResClass();
+    const seq = (state.resSeq = (state.resSeq || 0) + 1);
     const [res, stats] = await Promise.all([rpc('admin_results', { p_round: state.round }), rpc('admin_item_stats', { p_round: state.round })]);
+    if (seq !== state.resSeq) return;   // 더 나중에 시작한 새로 고침이 있으면 이 결과는 버림(빠르게 여러 번 바꿀 때 옛 값으로 덮지 않게)
     state.results = res ? res.students : [];
     state.stats = stats ? stats.items : [];
     await loadBasics();
@@ -497,7 +501,7 @@
     ['excluded', '대상 아님', (s) => s.excluded],
   ];
   function resultStatus(s) {
-    if (s.excluded) return badge('', `대상 아님 · ${s.enrollment || '기타'}`, s.note || null);
+    if (s.excluded) return badge('', '대상 아님', s.note || null);
     if (s.status === 'submitted') {
       const why = s.submit_reason === 'timeout' ? '(시간 끝)' : s.submit_reason === 'closed' ? '(마감)' : '';
       return badge('good', '제출' + why);
@@ -528,7 +532,7 @@
     const fn = RES_FILTERS.find((f) => f[0] === state.resFilter)[2];
     const shown = rows.filter((s) => fn(s) && (!q || s.student_no.includes(q)));
     const body = $('res-body'); body.innerHTML = '';
-    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 7, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.')));
+    if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 8, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.')));
     const multiDay = new Set(shown.filter((s) => s.submitted_at).map((s) => mdLabel(s.submitted_at))).size > 1;
     shown.forEach((s) => {
       const flags = [];
@@ -546,6 +550,7 @@
       if (s.status !== 'none') acts.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시'));
       body.append(el('tr', { class: s.excluded ? 'dim' : '' },
         el('td', { class: 'sno' }, s.student_no),
+        el('td', {}, enrollSelect(s, () => { renderResults(); initResults(); })),
         el('td', {}, resultStatus(s)),
         el('td', {}, absentBox(s, initResults)),
         el('td', { class: 'num' }, scoreCell),
