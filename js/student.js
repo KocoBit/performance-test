@@ -197,8 +197,7 @@
   async function showGuide() {
     $('g-title').textContent = session.title;
     $('g-sno').textContent = session.sno;
-    $('g-count').textContent = session.count;
-    $('g-min').textContent = session.minutes;
+    // 첫 줄은 아래에서 통째로 다시 쓴다(안내 화면을 같은 화면에서 여러 번 띄워도 오류 없게)
     $('g-rule1').innerHTML = session.makeup
       ? `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. 3차시는 <strong>내가 시작한 때부터</strong> 시간이 흐릅니다.` + ((session.next || []).length ? ` 제출하면 <strong>${session.next[0].title}</strong>가 자동으로 이어서 시작됩니다.` : '')
       : `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. <strong>교사가 시험을 시작하면 반 전체가 동시에</strong> 시작하고 동시에 끝납니다.`;
