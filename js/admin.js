@@ -622,45 +622,67 @@
 
   // ---------- 문제은행 ----------
   let bankUnit = null;   // null = 아직 안 고름, 'all' = 전체
+  let bankData = null;
   async function initBank() {
     selRow($('bank-round'), state.rounds.map((r) => r.round_no), state.round, (n) => `${n}회`, (n) => { state.round = n; bankUnit = null; $('bank-preview').innerHTML = ''; initBank(); });
+    const seq = (state.bankSeq = (state.bankSeq || 0) + 1);
     const [{ data: units }, { data: qs }] = await Promise.all([
       sb.from('units').select('*').eq('round_no', state.round).order('unit_no'),
       sb.from('questions').select('*').eq('round_no', state.round).order('q_no'),
     ]);
+    if (seq !== state.bankSeq) return;
+    bankData = { units: units || [], qs: qs || [] };
+    if (bankUnit === null) bankUnit = 'all';
+    renderBank();
+  }
+  $('bank-search').addEventListener('input', () => renderBank());
+  function renderBank() {
+    const { units: us, qs: all } = bankData || { units: [], qs: [] };
     const r = state.rounds.find((x) => x.round_no === state.round) || { question_count: 20 };
-    const us = units || [], all = qs || [];
     const n = us.length;
     const per = n ? Math.floor(r.question_count / n) : 0, extra = n ? r.question_count % n : 0;
-    const perText = n ? (extra ? `학생당 ${per}~${per + 1}문항 출제` : `학생당 ${per}문항 출제`) : '';
-    if (bankUnit === null) bankUnit = us.length ? us[0].unit_no : 'all';
     const count = (u) => all.filter((q) => q.unit_no === u).length;
-    selRow($('bank-units'), [...us.map((u) => u.unit_no), 'all'], bankUnit,
-      (u) => (u === 'all' ? `전체 (${all.length})` : `학습 ${u} (${count(u)})`), (u) => { bankUnit = u; initBank(); });
+    const groups = {};
+    all.forEach((q) => { if (q.exclusion_group) (groups[q.exclusion_group] = groups[q.exclusion_group] || []).push(q.q_no); });
+    const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
+    $('bank-kpis').innerHTML = '';
+    $('bank-kpis').append(k('문항', all.length), k('학습', n), k('학생당 출제', `${r.question_count}문항`),
+      k('학습별 출제', n ? (extra ? `${per}~${per + 1}문항` : `${per}문항`) : '-'), k('금지 묶음', `${Object.keys(groups).length}개`));
+    const chips = $('bank-units'); chips.innerHTML = '';
+    [['all', '전체', all.length], ...us.map((u) => [u.unit_no, `학습 ${u.unit_no}`, count(u.unit_no)])].forEach(([key, label, c]) => {
+      chips.append(el('button', { type: 'button', class: bankUnit === key ? 'on' : '', 'aria-pressed': String(bankUnit === key), title: key === 'all' ? null : (us.find((u) => u.unit_no === key) || {}).title,
+        onclick: () => { bankUnit = key; renderBank(); } }, label, el('span', { class: 'n' }, c)));
+    });
     const cur = us.find((u) => u.unit_no === bankUnit);
-    $('bank-unit-info').textContent = !n ? '아직 문항이 없습니다. 위에서 문항 파일(docx)을 올리세요.'
-      : bankUnit === 'all' ? `${r.round_no}회 전체 ${all.length}문항 · ${n}개 학습 · ${perText}`
-      : `학습 ${cur.unit_no}. ${cur.title} · ${count(cur.unit_no)}문항 · ${perText}`;
+    $('bank-unit-info').textContent = !n ? '' : cur ? `학습 ${cur.unit_no}. ${cur.title}` : us.map((u) => `학습 ${u.unit_no}. ${u.title}`).join('  ·  ');
+    const q = $('bank-search').value.trim();
+    const hit = (x) => !q || String(x.q_no) === q || x.stem.includes(q) || x.options.some((o) => o.includes(q)) || (x.exclusion_group || '') === q;
     const body = $('bank-body'); body.innerHTML = '';
-    const rowOf = (q) => {
-      const inp = el('input', { type: 'text', class: 'group-input', value: q.exclusion_group || '', maxlength: '20' });
+    if (!all.length) { body.append(el('tr', {}, el('td', { colspan: 5, class: 'muted', style: 'text-align:center;padding:28px' }, '아직 문항이 없습니다. 아래 \'문항 파일 바꾸기\'에서 docx 파일을 올리세요.'))); return; }
+    const rowOf = (x) => {
+      const inp = el('input', { type: 'text', class: 'group-input', value: x.exclusion_group || '', maxlength: '20', placeholder: '없음', 'aria-label': `${x.q_no}번 금지 묶음` });
       inp.addEventListener('change', async () => {
-        const { error } = await sb.from('questions').update({ exclusion_group: inp.value.trim() || null }).eq('id', q.id);
-        toast(error ? '저장하지 못했습니다.' : `${q.q_no}번 묶음을 저장했습니다.`);
+        const v = inp.value.trim() || null;
+        const { error } = await sb.from('questions').update({ exclusion_group: v }).eq('id', x.id);
+        if (error) { toast('저장하지 못했습니다.'); return; }
+        x.exclusion_group = v; toast(`${x.q_no}번 묶음을 저장했습니다.`); renderBank();
       });
-      return el('tr', {}, el('td', { class: 'num' }, q.q_no), el('td', {}, `학습 ${q.unit_no}`),
-        el('td', {}, el('div', { style: 'font-weight:600' }, q.stem),
-          el('ul', { class: 'opt-list' }, q.options.map((o, i) => el('li', { class: i === q.answer ? 'ans' : '' }, `${MARKS[i]} ${o}${i === q.answer ? '  ✓' : ''}`)))),
-        el('td', { class: 'small' }, q.page || ''), el('td', {}, inp));
+      const mates = x.exclusion_group ? (groups[x.exclusion_group] || []).filter((m) => m !== x.q_no) : [];
+      return el('tr', {}, el('td', { class: 'num sno' }, x.q_no), el('td', {}, badge('', `학습 ${x.unit_no}`)),
+        el('td', { class: 'stem' }, el('div', { class: 'q' }, x.stem),
+          el('ul', { class: 'opt-list' }, x.options.map((o, i) => el('li', { class: i === x.answer ? 'ans' : '' }, `${MARKS[i]} ${o}${i === x.answer ? '  ✓' : ''}`)))),
+        el('td', { class: 'sub' }, x.page || ''),
+        el('td', {}, inp, mates.length ? el('div', { class: 'sub', style: 'margin-top:4px' }, `함께: ${mates.join(', ')}번`) : (x.exclusion_group ? el('div', { class: 'sub', style: 'margin-top:4px;color:var(--warn)' }, '혼자 있음') : null)));
     };
-    if (bankUnit === 'all') {
-      us.forEach((u) => {
-        body.append(el('tr', {}, el('td', { colspan: 5, style: 'background:var(--surface-2);font-weight:800' }, `학습 ${u.unit_no}. ${u.title} (${count(u.unit_no)}문항)`)));
-        all.filter((q) => q.unit_no === u.unit_no).forEach((q) => body.append(rowOf(q)));
-      });
-    } else {
-      all.filter((q) => q.unit_no === bankUnit).forEach((q) => body.append(rowOf(q)));
-    }
+    let shown = 0;
+    us.forEach((u) => {
+      if (bankUnit !== 'all' && bankUnit !== u.unit_no) return;
+      const list = all.filter((x) => x.unit_no === u.unit_no && hit(x));
+      if (!list.length) return;
+      if (bankUnit === 'all') body.append(el('tr', { class: 'unit-head' }, el('td', { colspan: 5 }, `학습 ${u.unit_no}. ${u.title} (${count(u.unit_no)}문항)`)));
+      list.forEach((x) => { body.append(rowOf(x)); shown++; });
+    });
+    if (!shown) body.append(el('tr', {}, el('td', { colspan: 5, class: 'muted', style: 'text-align:center;padding:28px' }, '찾는 문항이 없습니다.')));
   }
   $('bank-file').addEventListener('change', async (ev) => {
     const file = ev.target.files[0]; ev.target.value = '';
@@ -671,7 +693,7 @@
     const { data: old } = await sb.from('questions').select('q_no,exclusion_group').eq('round_no', state.round);
     const oldGroup = Object.fromEntries((old || []).map((q) => [q.q_no, q.exclusion_group]));
     parsed.questions.forEach((q) => { q.group = oldGroup[q.q_no] || ''; });
-    const box = $('bank-preview'); box.innerHTML = '';
+    const box = $('bank-preview'); box.innerHTML = ''; $('bank-upload').open = false;
     const byUnit = parsed.units.map((u) => `학습 ${u.unit_no}(${parsed.questions.filter((q) => q.unit_no === u.unit_no).length}문항)`).join(', ');
     const card = el('div', { class: 'card stack' },
       el('h3', {}, `미리보기: ${file.name}`),
@@ -691,6 +713,7 @@
           if (r && r.ok) { toast(`${r.count}문항을 저장했습니다.`); box.innerHTML = ''; initBank(); }
         } }, '저장')));
     box.append(card);
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
 
   // ---------- 학생·코드 ----------
@@ -819,10 +842,10 @@
     const list = (await rpc('admin_teachers')) || [];
     const body = $('teacher-body'); body.innerHTML = '';
     list.forEach((t) => body.append(el('tr', { class: t.approved ? '' : 'alert' },
-      el('td', {}, t.email || '(이메일 없음)', t.me ? el('span', { class: 'badge primary', style: 'margin-left:6px' }, '나') : null),
-      el('td', {}, t.approved ? el('span', { class: 'badge good' }, '승인됨') : el('span', { class: 'badge warn' }, '승인 대기')),
-      el('td', {}, (t.classes || []).length ? t.classes.map((c) => `${c}반`).join(', ') : ''),
-      el('td', {}, el('div', { class: 'row', style: 'gap:6px' },
+      el('td', { style: 'font-weight:700' }, t.email || '(이메일 없음)', t.me ? el('span', { class: 'badge primary', style: 'margin-left:6px' }, '나') : null),
+      el('td', {}, t.approved ? badge('good', '승인됨') : badge('warn', '승인 대기')),
+      el('td', {}, (t.classes || []).length ? el('div', { class: 'flags' }, t.classes.map((c) => badge('', `${c}반`))) : el('span', { class: 'sub' }, '—')),
+      el('td', {}, el('div', { class: 'acts' },
         !t.approved ? el('button', { class: 'btn sm good', type: 'button', onclick: async () => {
           if (!(await confirmBox('교사 승인', `${t.email}을(를) 승인하면 모든 반의 운영·결과·문제은행·학생 코드를 같은 권한으로 쓸 수 있습니다. 함께 가르치는 선생님이 맞나요?`, '승인'))) return;
           if (await rpc('admin_set_teacher', { p_user: t.user_id, p_approved: true })) { toast('승인했습니다.'); renderTeachers(); }
@@ -833,10 +856,10 @@
         } }, t.approved ? '해제' : '거절') : null)))));
     const box = $('my-classes'); box.innerHTML = '';
     classList().forEach((c) => {
-      const b = el('button', { type: 'button', class: state.myClasses.includes(c) ? 'on' : '' }, `${c}반`);
+      const b = el('button', { type: 'button', class: state.myClasses.includes(c) ? 'on' : '', 'aria-pressed': String(state.myClasses.includes(c)) }, state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`);
       b.addEventListener('click', async () => {
         const next = state.myClasses.includes(c) ? state.myClasses.filter((x) => x !== c) : [...state.myClasses, c].sort((a, x) => a - x);
-        if (await rpc('admin_set_my_classes', { p_classes: next })) { state.myClasses = next; renderTeachers(); }
+        if (await rpc('admin_set_my_classes', { p_classes: next })) { state.myClasses = next; toast(`맡은 반: ${next.length ? next.map((x) => x + '반').join(', ') : '없음'}`); renderTeachers(); }
       });
       box.append(b);
     });
@@ -845,22 +868,20 @@
   async function initSettings() {
     await loadBasics();
     renderTeachers();
-    $('student-url').textContent = '학생용 주소: ' + location.origin + location.pathname.replace(/admin\.html$/, '');
+    $('student-url').textContent = '줄이기 전 학생용 주소: ' + location.origin + location.pathname.replace(/admin\.html$/, '');
     const box = $('set-rounds'); box.innerHTML = '';
     state.rounds.forEach((r) => {
-      const title = el('input', { type: 'text', value: r.title });
-      const dur = el('input', { type: 'number', min: '1', max: '180', value: r.duration_min });
-      const cnt = el('input', { type: 'number', min: '1', max: '100', value: r.question_count });
-      box.append(el('div', { class: 'row', style: 'align-items:flex-end' },
-        el('div', { style: 'flex:1;min-width:220px' }, el('label', {}, `${r.round_no}회 이름`), title),
-        el('div', { style: 'width:120px' }, el('label', {}, '제한 시간(분)'), dur),
-        el('div', { style: 'width:120px' }, el('label', {}, '출제 문항 수'), cnt),
-        el('button', { class: 'btn', type: 'button', onclick: async () => {
+      const title = el('input', { type: 'text', class: 'cell', value: r.title, 'aria-label': `${r.round_no}회 이름` });
+      const dur = el('input', { type: 'number', class: 'cell', min: '1', max: '180', value: r.duration_min, style: 'width:90px', 'aria-label': '제한 시간(분)' });
+      const cnt = el('input', { type: 'number', class: 'cell', min: '1', max: '100', value: r.question_count, style: 'width:90px', 'aria-label': '출제 문항 수' });
+      box.append(el('tr', {},
+        el('td', { class: 'sno' }, `${r.round_no}회`), el('td', { style: 'width:45%' }, title), el('td', {}, dur), el('td', {}, cnt),
+        el('td', { class: 'sub' }, `정답 × ${r.points_per_q}점 + 기본 ${r.base_score}점`),
+        el('td', {}, el('div', { class: 'acts' }, el('button', { class: 'btn sm', type: 'button', onclick: async () => {
           const { error } = await sb.from('rounds').update({ title: title.value.trim(), duration_min: Number(dur.value), question_count: Number(cnt.value) }).eq('round_no', r.round_no);
           toast(error ? '저장하지 못했습니다: ' + error.message : `${r.round_no}회를 저장했습니다. 이미 시작한 학생의 시간은 바뀌지 않습니다.`);
           loadBasics();
-        } }, '저장')));
-      box.append(el('p', { class: 'small muted' }, `점수 = 정답 수 × ${r.points_per_q}점 + 기본점 ${r.base_score}점`));
+        } }, '저장')))));
     });
     const { data: st } = await sb.from('settings').select('*').eq('id', 1).single();
     $('set-use-lockdown').checked = !!(st && st.use_lockdown);
@@ -871,8 +892,21 @@
     const { data: ev } = await sb.from('events').select('detail,at').eq('type', 'enter').order('at', { ascending: false }).limit(30);
     const ips = {};
     (ev || []).forEach((e) => { const ip = e.detail && e.detail.ip; if (ip) ips[ip] = (ips[ip] || 0) + 1; });
-    $('recent-ips').textContent = Object.keys(ips).length ? '최근 입장 주소: ' + Object.entries(ips).map(([ip, n]) => `${ip} (${n}회)`).join(', ') : '최근 입장 기록이 없습니다.';
+    const ipBox = $('recent-ips'); ipBox.innerHTML = '';
+    if (!Object.keys(ips).length) ipBox.append(el('span', { class: 'sub' }, '최근 입장 기록이 없습니다.'));
+    else {
+      ipBox.append(el('span', { class: 'sub' }, '최근 학생 입장 주소(누르면 앞부분을 넣습니다):'));
+      Object.entries(ips).forEach(([ip, n]) => {
+        const pre = ip.split('.').slice(0, 3).join('.') + '.';
+        ipBox.append(el('button', { class: 'btn sm', type: 'button', title: `${pre} 넣기`, onclick: () => {
+          const cur = $('set-ip').value.split(',').map((x) => x.trim()).filter(Boolean);
+          if (!cur.includes(pre)) $('set-ip').value = [...cur, pre].join(', ');
+          toast(`${pre} 를 넣었습니다. 저장을 눌러야 적용됩니다.`);
+        } }, `${ip} · ${n}회`));
+      });
+    }
   }
+  document.querySelectorAll('[data-jump]').forEach((b) => b.addEventListener('click', () => $(b.dataset.jump).scrollIntoView({ behavior: 'smooth', block: 'start' })));
   $('set-use-lockdown').addEventListener('change', () => {
     $('set-lockdown').disabled = !$('set-use-lockdown').checked;
     if (!$('set-use-lockdown').checked) $('set-lockdown').checked = false;

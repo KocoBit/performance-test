@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261202b">
+<link rel="stylesheet" href="css/style.css?v=20261202c">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -52,6 +52,17 @@
   table.lean tr.alert:hover td { background: var(--bad-soft); }
   .legend { display: grid; gap: 4px; }
   table.lean .btn { white-space: nowrap; }
+  table.lean td.stem { min-width: 280px; }
+  table.lean td.stem .q { font-weight: 700; margin-bottom: 4px; }
+  table.lean input.group-input { width: 80px !important; padding: 6px 8px !important; font-size: .9rem; border-radius: 8px; }
+  .unit-head td { background: var(--surface-2) !important; font-weight: 800; }
+  .opt-row { display: flex; gap: 12px; align-items: flex-start; font-weight: 400; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .opt-row input { width: 20px; height: 20px; margin-top: 3px; flex: none; }
+  .opt-row > span { display: grid; gap: 2px; }
+  .opt-row:has(input:disabled) { opacity: .55; cursor: default; }
+  .opt-row:has(input:checked) { border-color: var(--primary); background: var(--primary-soft); }
+  table.lean input.cell { padding: 6px 10px; font-size: .95rem; border-radius: 8px; }
+  #view-settings section { scroll-margin-top: calc(var(--topbar-h, 60px) + 12px); }
   table.lean input.memo { padding: 6px 10px; font-size: .9rem; border-radius: 8px; min-width: 120px; }
   table.lean td.code { font-family: ui-monospace, Consolas, monospace; font-size: 1rem; letter-spacing: .06em; }
   table.lean select.enroll { width: auto; padding: 5px 8px; font-size: .9rem; border-radius: 8px; cursor: pointer; }
@@ -200,21 +211,32 @@
 
   <!-- 문제은행 -->
   <main class="wrap stack hidden" id="view-bank">
-    <div class="card row">
+    <div class="card row" style="align-items:flex-end">
       <div><label>회차</label><div class="sel-row" id="bank-round"></div></div>
+    </div>
+    <div class="kpis" id="bank-kpis"></div>
+    <div class="row">
+      <div class="chips" id="bank-units" role="group" aria-label="학습"></div>
       <div class="spacer"></div>
-      <label class="btn" style="margin:0">문항 파일(docx) 올리기<input type="file" id="bank-file" accept=".docx" class="hidden"></label>
+      <input type="search" id="bank-search" placeholder="번호·낱말 찾기" style="width:180px;padding:8px 12px" aria-label="문항 찾기">
     </div>
+    <div class="small muted" id="bank-unit-info"></div>
+    <div class="table-wrap fit">
+      <table class="lean">
+        <thead><tr><th class="num">번호</th><th>학습</th><th>발문 · 보기 (초록이 정답)</th><th>쪽</th><th>금지 묶음</th></tr></thead>
+        <tbody id="bank-body"></tbody>
+      </table>
+    </div>
+    <div class="legend small muted">
+      <div><strong>금지 묶음</strong> — 같은 이름(예: g1)을 넣은 문항끼리는 한 학생의 시험지에 하나만 나옵니다. 입력한 뒤 다른 곳을 누르면 저장되고, 함께 묶인 문항 번호가 아래에 보입니다.</div>
+      <div><strong>문항 내용</strong> — 원문 그대로이며 여기서 고치지 않습니다. 바꿔야 하면 아래 '문항 파일 바꾸기'로 파일을 다시 올리세요.</div>
+    </div>
+    <details class="card" id="bank-upload">
+      <summary>문항 파일 바꾸기(docx)</summary>
+      <p class="small muted" style="margin-top:10px">올리면 먼저 미리보기를 보여 주고, '저장'을 눌러야 바뀝니다. 응시 기록이 있는 회차는 바꿀 수 없습니다. 금지 묶음은 번호 기준으로 이어 받습니다.</p>
+      <label class="btn" style="margin:0">파일 고르기<input type="file" id="bank-file" accept=".docx" class="hidden"></label>
+    </details>
     <div id="bank-preview"></div>
-    <div class="card stack">
-      <div><label>학습</label><div class="sel-row" id="bank-units"></div></div>
-      <div class="muted" id="bank-unit-info"></div>
-    </div>
-    <p class="small muted">'금지 묶음'에 같은 이름(예: g1)을 넣은 문항끼리는 한 학생의 시험지에 하나만 나옵니다. 문항 내용은 원문 그대로이며 여기서 고치지 않습니다.</p>
-    <div class="table-wrap"><table>
-      <thead><tr><th class="num">번호</th><th>단원</th><th>발문 · 보기(초록이 정답)</th><th>쪽</th><th>금지 묶음</th></tr></thead>
-      <tbody id="bank-body"></tbody>
-    </table></div>
   </main>
 
   <!-- 학생·코드 -->
@@ -256,47 +278,49 @@
 
   <!-- 설정 -->
   <main class="wrap stack hidden" id="view-settings">
-    <div class="card stack">
-      <h3>교사</h3>
-      <p class="small muted">두 번째 선생님이 가입하면 여기에 '승인 대기'로 나타납니다. 승인하면 같은 권한으로 함께 씁니다.</p>
-      <div class="table-wrap"><table>
+    <div class="chips" role="navigation" aria-label="설정 바로 가기">
+      <button type="button" data-jump="set-sec-teachers">교사·맡은 반</button>
+      <button type="button" data-jump="set-sec-url">학생 접속 주소</button>
+      <button type="button" data-jump="set-sec-rounds">회차</button>
+      <button type="button" data-jump="set-sec-secure">부정행위 방지</button>
+    </div>
+    <section class="card stack" id="set-sec-teachers">
+      <div><h3 style="margin:0">교사</h3><p class="small muted" style="margin:4px 0 0">다른 선생님이 가입하면 여기에 '승인 대기'로 나타납니다. 승인하면 같은 권한으로 함께 씁니다.</p></div>
+      <div class="table-wrap fit"><table class="lean">
         <thead><tr><th>이메일</th><th>상태</th><th>맡은 반</th><th></th></tr></thead>
         <tbody id="teacher-body"></tbody>
       </table></div>
       <div>
-        <label>내가 맡은 반 (수업 운영 화면에서 먼저 보입니다)</label>
+        <label>내가 맡은 반 <span class="small muted" style="font-weight:400">— 누르면 바로 저장됩니다. 수업 운영·결과·학생·코드에서 ★로 먼저 보입니다.</span></label>
         <div class="sel-row" id="my-classes"></div>
       </div>
-    </div>
-    <div class="card stack">
-      <h3>학생 접속 주소</h3>
-      <div class="field">
-        <label for="set-short">짧은 주소 (선택)</label>
-        <input id="set-short" type="text" placeholder="예: https://han.gl/abcd">
-        <p class="small muted" style="margin-top:6px">단축 주소 서비스에서 아래 학생용 주소를 줄여 넣으면 '학생 접속 안내' 화면에 함께 크게 보입니다. 비워 두면 QR과 원래 주소만 보입니다.</p>
-        <div class="mono small" id="student-url"></div>
+    </section>
+    <section class="card stack" id="set-sec-url">
+      <div><h3 style="margin:0">학생 접속 주소</h3><p class="small muted" style="margin:4px 0 0">짧은 주소를 넣으면 '학생 접속 안내' 화면에 QR과 함께 크게 보입니다. 비워 두면 QR과 원래 주소만 보입니다.</p></div>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:1;min-width:240px"><label for="set-short">짧은 주소 (선택)</label><input id="set-short" type="text" placeholder="예: 숏.한국/학교/수행평가"></div>
+        <button class="btn primary" type="button" id="btn-save-short">저장</button>
       </div>
-      <div><button class="btn primary" type="button" id="btn-save-short">저장</button></div>
-    </div>
-    <div class="card stack">
-      <h3>회차</h3>
-      <div id="set-rounds" class="stack"></div>
-    </div>
-    <div class="card stack">
-      <h3>부정행위 방지</h3>
-      <div class="notice">시험 중에는 항상 <strong>전체 화면 + Alt+Tab·윈도우 키 막기(크롬·엣지)</strong>가 켜지고, 다른 창으로 나가면 문제가 가려지며 이탈이 기록됩니다. 창 닫기와 Ctrl+Alt+Delete는 웹사이트로 막을 수 없으니 교실 감독과 휴대폰 수거를 함께 해 주세요.</div>
-      <label style="font-weight:400"><input type="checkbox" id="set-use-lockdown"> <strong>잠금 모드(윈도우 테스트 응시) 사용</strong> — 학생 화면에 '잠금 모드로 열기' 버튼을 보여 줍니다.</label>
-      <p class="small muted">학교 서피스 고에서 이 버튼을 눌렀을 때 테스트 응시 앱이 제대로 열리는 것을 확인한 경우에만 켜세요. 지금처럼 윈도우 로그인 화면으로 튕기는 기기에서는 끄세요.</p>
-      <label style="font-weight:400"><input type="checkbox" id="set-lockdown" disabled> <strong>잠금 모드 필수</strong> — 테스트 응시 앱으로 열지 않으면 입장을 막습니다. (위 항목을 켰을 때만)</label>
-      <p class="small muted">켠 뒤 잠금 모드가 감지되지 않으면 아무도 입장하지 못합니다. 리허설로 확인한 뒤에만 켜세요.</p>
-      <div class="field">
-        <label for="set-ip">학교 네트워크에서만 입장 (인터넷 주소 앞부분, 쉼표로 구분)</label>
+      <div class="small muted" id="student-url"></div>
+    </section>
+    <section class="card stack" id="set-sec-rounds">
+      <div><h3 style="margin:0">회차</h3><p class="small muted" style="margin:4px 0 0">이미 시작한 학생의 시간과 문항 수는 바뀌지 않습니다.</p></div>
+      <div class="table-wrap fit"><table class="lean">
+        <thead><tr><th>회차</th><th>이름</th><th>제한 시간(분)</th><th>출제 문항 수</th><th>점수 계산</th><th></th></tr></thead>
+        <tbody id="set-rounds"></tbody>
+      </table></div>
+    </section>
+    <section class="card stack" id="set-sec-secure">
+      <div><h3 style="margin:0">부정행위 방지</h3><p class="small muted" style="margin:4px 0 0">시험 중에는 항상 <strong>전체 화면 + Alt+Tab·윈도우 키 막기(크롬·엣지)</strong>가 켜지고, 다른 창으로 나가면 문제가 가려지며 이탈이 기록됩니다. 창 닫기와 Ctrl+Alt+Delete는 웹사이트로 막을 수 없으니 교실 감독과 휴대폰 수거를 함께 해 주세요.</p></div>
+      <label class="opt-row"><input type="checkbox" id="set-use-lockdown"><span><strong>잠금 모드(윈도우 테스트 응시) 사용</strong><span class="small muted">학생 화면에 '잠금 모드로 열기' 버튼을 보여 줍니다. 학교 서피스 고에서 테스트 응시 앱이 제대로 열리는 것을 확인한 경우에만 켜세요. 윈도우 로그인 화면으로 튕기는 기기에서는 끄세요.</span></span></label>
+      <label class="opt-row"><input type="checkbox" id="set-lockdown" disabled><span><strong>잠금 모드 필수</strong><span class="small muted">테스트 응시 앱으로 열지 않으면 입장을 막습니다(위 항목을 켰을 때만). 잠금 모드가 감지되지 않으면 아무도 입장하지 못하니 리허설로 확인한 뒤에만 켜세요.</span></span></label>
+      <div>
+        <label for="set-ip">학교 네트워크에서만 입장 <span class="small muted" style="font-weight:400">— 인터넷 주소 앞부분, 쉼표로 구분. 비워 두면 제한하지 않습니다.</span></label>
         <input id="set-ip" type="text" placeholder="예: 211.234.">
-        <p class="small muted" style="margin-top:6px">비워 두면 제한하지 않습니다. 학교 인터넷 주소는 정보 담당 선생님께 확인하세요. 아래 '최근 입장 주소'에서 실제 학교 주소를 확인할 수도 있습니다.</p>
-        <div class="small" id="recent-ips"></div>
+        <div class="row" style="margin-top:8px;gap:6px" id="recent-ips"></div>
       </div>
-      <div><button class="btn primary" type="button" id="btn-save-settings">저장</button></div>
-    </div>
+      <div class="row"><div class="spacer"></div><button class="btn primary" type="button" id="btn-save-settings">저장</button></div>
+    </section>
   </main>
 </div>
 
@@ -311,12 +335,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261202b"></script>
+<script src="config.js?v=20261202c"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261202b"></script>
-<script src="js/admin.js?v=20261202b"></script>
+<script src="js/docx-parse.js?v=20261202c"></script>
+<script src="js/admin.js?v=20261202c"></script>
 </body>
 </html>
