@@ -289,7 +289,13 @@
         el('td', {}, x.total ? [el('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, `${x.answered}/${x.total} 문항`),
           x.status === 'in_progress' ? el('div', { class: 'sub' }, `남은 시간 ${mmss(x.remaining)}`) : (x.status === 'submitted' && x.score != null ? el('div', { class: 'sub' }, `원점수 ${x.score}`) : null)] : ''),
         el('td', {}, flags.length ? el('div', { class: 'flags' }, flags) : (x.attempt_id && x.status !== 'none' ? el('span', { class: 'sub' }, '기록 없음') : '')),
-        el('td', {}, actionButtons(x))));
+        el('td', {}, (() => {
+          const box = actionButtons(x);
+          if (x.status === 'submitted' && !isLocked(x.round_no, state.cls)) {
+            box.prepend(el('button', { class: 'btn sm', type: 'button', title: '지각 등으로 정규 시간에 응시할 학생이었다면 원점수로 인정', onclick: () => setAbsent(Object.assign({ absent: true, class_no: state.cls }, x), false, refreshMonitor, x.round_no) }, '미응시 해제'));
+          }
+          return box;
+        })())));
     });
   }
   function renderMakeupCard(sess, rows) {
@@ -994,26 +1000,45 @@
       return el('span', { class: 'sub', title: '응시 대상이 아니라 미응시 처리를 할 수 없습니다. 대상이 맞다면 학적을 재학으로 바꾸세요(수업 운영의 학적 칸 또는 학생·코드 화면).' }, '학적 변경 후 가능');
     }
     if (isLocked(state.round, s.class_no || state.cls)) {
-      return s.absent ? el('span', { class: 'badge warn', title: '점수가 확정되어 바꿀 수 없습니다' }, '미응시') : el('span', { class: 'sub', title: '점수가 확정되어 바꿀 수 없습니다' }, '—');
+      const tip = '점수가 확정되어 바꿀 수 없습니다. 결과 → 회차별 상세에서 이 반 확정을 해제하면 바꿀 수 있습니다.';
+      return s.absent ? el('span', { class: 'badge warn', title: tip }, '미응시 🔒') : el('span', { class: 'sub', title: tip }, '— 🔒');
     }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
-    chk.addEventListener('change', () => setAbsent(s, chk.checked, after));
-    return el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? (s.absent_reason || '미응시') : '체크하면 미응시 처리(이후 응시하면 90% 환산)' },
+    chk.addEventListener('change', () => setAbsent(s, chk.checked, after, undefined, chk));
+    return el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? `미응시 사유: ${s.absent_reason || '미응시'}\n지각 등으로 정규 시간에 응시할 학생이었다면 체크를 풀어 원점수로 인정하세요.` : '체크하면 미응시 처리(이후 응시하면 원점수의 90%)' },
       chk, s.absent ? el('span', { class: 'badge warn', style: 'margin-left:4px' }, s.absent_auto ? '미응시(자동)' : '미응시') : '');
   }
-  async function setAbsent(s, on, after) {
-    let error;
-    if (on) {
-      const reason = prompt(`${s.student_no} 미응시 처리 사유 (예: 질병 결석, 체험학습)`, '미응시');
-      if (reason === null) { after(); return; }
-      ({ error } = await sb.from('absences').upsert({ round_no: state.round, student_no: s.student_no, reason: reason || '미응시', auto: false }));
-    } else {
-      if (!(await confirmBox('미응시 처리 해제', `${s.student_no}의 미응시 처리를 해제합니다. 응시했다면 원점수가 그대로 최종 점수가 됩니다.`, '해제'))) { after(); return; }
-      ({ error } = await sb.from('absences').delete().eq('round_no', state.round).eq('student_no', s.student_no));
-    }
-    if (error) { toast(errMsg(error)); after(); return; }
-    toast(on ? `${s.student_no} 미응시 처리` : `${s.student_no} 미응시 해제`);
-    after();
+  // 미응시 처리·해제: 점수가 어떻게 바뀌는지 보여 주고, 사유를 받아 기록(교사가 직접 판단)
+  function setAbsent(s, on, after, round, chk) {
+    const r = round || state.round, cls = s.class_no || state.cls;
+    const rd = state.rounds.find((x) => x.round_no === r) || { base_score: 60 };
+    const raw = s.status === 'submitted' ? s.score : null;
+    const mk = (v) => Math.max(rd.base_score, Math.floor((v * 0.9) / 2 + 0.5) * 2);
+    let change;
+    if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : `아직 응시 기록이 없습니다. 3차시에도 응시하지 않으면 확정할 때 기본점 ${rd.base_score}점이 들어갑니다.`;
+    else change = raw != null ? `지금 ${mk(raw)}점 (원점수 ${raw}점의 90%) → 해제하면 ${raw}점 (원점수 그대로)` : '응시 기록이 없는 학생입니다. 해제하면 응시 기록도 미응시 처리도 없어 그 반을 확정할 수 없습니다. 응시하게 하거나 다시 체크하세요.';
+    const reason = el('input', { type: 'text', placeholder: on ? '예: 질병 결석, 체험학습' : '예: 지각 — 정규 시간 응시 대상이었음' });
+    modal(`${s.student_no} ${r}회 미응시 ${on ? '처리' : '해제'}`, [
+      el('div', { class: 'notice ' + (on ? 'warn' : 'good') }, el('strong', {}, change)),
+      on ? null : el('p', { class: 'small muted', style: 'margin:8px 0 0' }, '지각 등으로 원래 정규 시간에 응시할 학생이었다면 해제해서 원점수로 인정하세요. 3차시에 응시한 기록은 그대로 두고 점수만 원점수가 됩니다.'),
+      el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, '사유 (필수, 기록에 남음)'), reason),
+    ], [
+      { text: '취소', onClick: () => { if (chk) chk.checked = !on; } },
+      { text: on ? '미응시 처리' : '미응시 해제', cls: 'primary', onClick: async () => {
+        if (!reason.value.trim()) { toast('사유를 적어 주세요.'); return false; }
+        const { data, error } = await sb.rpc('admin_set_absent', { p_round: r, p_student_no: s.student_no, p_on: on, p_reason: reason.value.trim() });
+        if (error) {
+          if ((error.message || '').includes('ROUND_FINALIZED')) {
+            modal('바꿀 수 없습니다', [el('p', {}, `${cls}반 ${r}회는 점수가 확정되어 미응시 처리를 바꿀 수 없습니다.`),
+              el('p', {}, el('strong', {}, `결과 → 회차별 상세 → ${r}회 → ${cls}반`), '에서 ', el('strong', {}, '확정 해제'), '(사유 입력)를 한 뒤 다시 바꾸고, 다 고치면 다시 확정하세요.')]);
+            return false;
+          }
+          toast(errMsg(error)); after(); return;
+        }
+        toast(on ? `${s.student_no} ${r}회 미응시 처리` : `${s.student_no} ${r}회 미응시 해제${data && data.after != null ? ` · 최종 ${data.after}점` : ''}`);
+        after();
+      } },
+    ]);
   }
   function renderStats() {
     const body = $('stat-body'); body.innerHTML = '';
