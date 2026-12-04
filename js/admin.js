@@ -146,7 +146,7 @@
     ['run', 'results', 'bank', 'students', 'settings'].forEach((x) => $('view-' + x).classList.toggle('hidden', x !== v));
     clearInterval(state.monitorTimer);
     if (v === 'run') initRun();
-    if (v === 'results') initResults();
+    if (v === 'results') openResults();
     if (v === 'bank') initBank();
     if (v === 'students') initStudents();
     if (v === 'settings') initSettings();
@@ -572,7 +572,172 @@
     $('modal-body').style.maxWidth = '860px';
   }
 
-  // ---------- 결과 ----------
+  // ---------- 결과: 탭(대시보드 · 전체 학생 점수 · 회차별 상세) ----------
+  document.querySelectorAll('#res-tabs [data-rtab]').forEach((b) => b.addEventListener('click', () => { state.resTab = b.dataset.rtab; openResults(); }));
+  function openResults() {
+    const tab = state.resTab || 'dash';
+    document.querySelectorAll('#res-tabs [data-rtab]').forEach((b) => b.classList.toggle('on', b.dataset.rtab === tab));
+    ['dash', 'all', 'detail'].forEach((x) => $('res-' + x).classList.toggle('hidden', x !== tab));
+    if (tab === 'detail') initResults(); else loadOverview();
+  }
+  // 회차마다 학생별 최종 점수: 확정된 회차는 확정 점수, 아니면 지금 계산값
+  async function loadOverview() {
+    await loadBasics();
+    const rounds = state.rounds.map((r) => r.round_no);
+    const seq = (state.ovSeq = (state.ovSeq || 0) + 1);
+    const res = await Promise.all(rounds.map((r) => rpc('admin_results', { p_round: r })));
+    const fin = await Promise.all(rounds.map((r) => (isLocked(r) ? sb.from('final_scores').select('*').eq('round_no', r) : Promise.resolve({ data: [] }))));
+    if (seq !== state.ovSeq) return;
+    const by = {};
+    rounds.forEach((r, i) => {
+      const fm = Object.fromEntries(((fin[i] && fin[i].data) || []).map((f) => [f.student_no, f]));
+      ((res[i] && res[i].students) || []).forEach((st) => {
+        const o = by[st.student_no] || (by[st.student_no] = { student_no: st.student_no, class_no: st.class_no, enrollment: st.enrollment, excluded: st.excluded, note: st.note, r: {} });
+        const f = fm[st.student_no];
+        let score = null, kind = '';
+        if (st.excluded) kind = 'ex';
+        else if (f) { score = f.final_score; kind = f.basis.startsWith('끝까지') ? 'base' : f.absent ? 'mk' : ''; }
+        else if (st.final_score != null) { score = st.final_score; kind = st.absent ? 'mk' : ''; }
+        else kind = st.absent ? 'none' : (st.status === 'in_progress' ? 'ing' : 'none');
+        o.r[r] = { score, kind, locked: !!f };
+      });
+    });
+    state.ov = Object.values(by).sort((a, b) => a.student_no.localeCompare(b.student_no));
+    if ((state.resTab || 'dash') === 'dash') renderDash(); else renderAll();
+  }
+  const avgOf = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
+  const fmt1 = (v) => (v == null ? '-' : v.toFixed(1));
+  const RC = ['var(--primary)', '#d9730d', '#0f8a5f', '#8e44ad'];
+
+  function renderDash() {
+    const box = $('res-dash'); box.innerHTML = '';
+    const rounds = state.rounds.map((r) => r.round_no);
+    const act = state.ov.filter((s) => !s.excluded);
+    const scores = (r, list) => list.map((s) => s.r[r] && s.r[r].score).filter((v) => v != null);
+    const k = (label, v, sub) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label), sub ? el('div', { class: 'sub' }, sub) : null);
+    const kp = el('div', { class: 'kpis' }, k('응시 대상', `${act.length}명`, `대상 아님 ${state.ov.length - act.length}명`));
+    rounds.forEach((r) => {
+      const sc = scores(r, act);
+      kp.append(k(`${r}회 평균 최종 점수`, fmt1(avgOf(sc)), `${isLocked(r) ? '확정됨' : '확정 전'} · 점수 있는 학생 ${sc.length}명`));
+    });
+    const mk = rounds.reduce((a, r) => a + act.filter((s) => s.r[r] && s.r[r].kind === 'mk').length, 0);
+    const base = rounds.reduce((a, r) => a + act.filter((s) => s.r[r] && (s.r[r].kind === 'base' || s.r[r].kind === 'none')).length, 0);
+    const allLocked = rounds.every((r) => isLocked(r));
+    const baseLabel = allLocked ? '끝까지 미응시(기본점)' : '기본점·아직 미응시';
+    kp.append(k('미응시 후 응시(90%)', `${mk}건`, '회차 합'), k(baseLabel, `${base}건`, allLocked ? '회차 합' : '확정하면 기본점'));
+    box.append(kp);
+
+    // 반별 평균: 점 그래프(60~100점 구간) — 막대는 0부터 그려야 해서 차이가 안 보임
+    const classes = classList();
+    const W = 560, L = 64, R = 24, rowH = 34, T = 34, H = T + classes.length * rowH + 30;
+    const lo = 60, hi = 100, X = (v) => L + ((v - lo) / (hi - lo)) * (W - L - R);
+    const ticks = [60, 70, 80, 90, 100];
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="반별 평균 최종 점수">`;
+    ticks.forEach((tk) => { svg += `<line x1="${X(tk)}" x2="${X(tk)}" y1="${T - 8}" y2="${H - 26}" stroke="#e3e8ef"/><text x="${X(tk)}" y="${H - 8}" text-anchor="middle" font-size="12" fill="#5b6776">${tk}</text>`; });
+    classes.forEach((c, i) => {
+      const y = T + i * rowH + rowH / 2;
+      const vals = rounds.map((r) => avgOf(scores(r, act.filter((s) => s.class_no === c))));
+      const okv = vals.filter((v) => v != null);
+      svg += `<g class="cls-row" data-cls="${c}" style="cursor:pointer"><rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/><text x="${L - 14}" y="${y + 5}" text-anchor="end" font-size="14" font-weight="700" fill="#17202b">${c}반</text>`;
+      if (okv.length > 1) svg += `<line x1="${X(Math.min(...okv))}" x2="${X(Math.max(...okv))}" y1="${y}" y2="${y}" stroke="#c5cdd8" stroke-width="3"/>`;
+      vals.forEach((v, j) => { if (v != null) svg += `<circle cx="${X(Math.max(lo, v))}" cy="${y}" r="7" fill="${RC[j]}"><title>${c}반 ${rounds[j]}회 평균 ${v.toFixed(1)}점</title></circle>`; });
+      svg += '</g>';
+    });
+    svg += '</svg>';
+    const keys = el('div', {}, rounds.map((r, j) => el('span', { class: 'key' }, el('i', { style: `background:${RC[j]}` }), `${r}회`)));
+    const c1 = el('div', { class: 'card stack' }, el('h3', {}, '반별 평균 최종 점수'), el('div', { class: 'small muted' }, '점에 마우스를 올리면 값이 보이고, 반을 누르면 그 반 학생 점수로 이동합니다.'), keys, el('div', { class: 'chart', html: svg }));
+
+    // 점수 분포: 구간별 학생 수(막대, 0부터)
+    const bins = [['60점대', 60, 69], ['70점대', 70, 79], ['80점대', 80, 89], ['90점대', 90, 99], ['100점', 100, 100]];
+    const counts = rounds.map((r) => bins.map(([, a, b2]) => scores(r, act).filter((v) => v >= a && v <= b2).length));
+    const maxC = Math.max(1, ...counts.flat());
+    const W2 = 560, L2 = 70, H2 = 34 + bins.length * 46 + 10, bw = 14;
+    let svg2 = `<svg viewBox="0 0 ${W2} ${H2}" role="img" aria-label="최종 점수 분포">`;
+    bins.forEach(([lab], i) => {
+      const y0 = 30 + i * 46;
+      svg2 += `<text x="${L2 - 12}" y="${y0 + 18}" text-anchor="end" font-size="14" font-weight="700" fill="#17202b">${lab}</text>`;
+      rounds.forEach((r, j) => {
+        const n = counts[j][i], w = (n / maxC) * (W2 - L2 - 60), y = y0 + j * (bw + 4);
+        svg2 += `<rect x="${L2}" y="${y}" width="${Math.max(w, n ? 2 : 0)}" height="${bw}" rx="3" fill="${RC[j]}"><title>${r}회 ${lab} ${n}명</title></rect><text x="${L2 + w + 6}" y="${y + bw - 2}" font-size="12" fill="#5b6776">${n}명</text>`;
+      });
+    });
+    svg2 += '</svg>';
+    const c2 = el('div', { class: 'card stack' }, el('h3', {}, '최종 점수 분포'), el('div', { class: 'small muted' }, '구간마다 회차별 학생 수입니다.'),
+      el('div', {}, rounds.map((r, j) => el('span', { class: 'key' }, el('i', { style: `background:${RC[j]}` }), `${r}회`))), el('div', { class: 'chart', html: svg2 }));
+    box.append(el('div', { class: 'dash-grid' }, c1, c2));
+
+    // 반별 요약 표
+    const head = el('tr', {}, el('th', {}, '반'), el('th', { class: 'num' }, '응시 대상'),
+      ...rounds.map((r) => el('th', { class: 'num' }, `${r}회 평균`)),
+      el('th', { class: 'num' }, '미응시 후 응시'), el('th', { class: 'num' }, rounds.every((r) => isLocked(r)) ? '끝까지 미응시(기본점)' : '기본점·아직 미응시'));
+    const body = el('tbody', {});
+    classes.forEach((c) => {
+      const cl = act.filter((s) => s.class_no === c);
+      const cnt = (kinds) => rounds.reduce((a, r) => a + cl.filter((s) => s.r[r] && kinds.includes(s.r[r].kind)).length, 0);
+      body.append(el('tr', { class: 'clickable', onclick: () => { state.allCls = c; state.resTab = 'all'; openResults(); } },
+        el('td', { class: 'sno' }, `${c}반`, state.myClasses.includes(c) ? ' ★' : ''), el('td', { class: 'num' }, cl.length),
+        ...rounds.map((r) => el('td', { class: 'num' }, fmt1(avgOf(scores(r, cl))))),
+        el('td', { class: 'num' }, cnt(['mk']) || ''), el('td', { class: 'num' }, cnt(['base', 'none']) || '')));
+    });
+    box.append(el('div', { class: 'card stack' }, el('h3', { style: 'margin:0' }, '반별 요약'), el('div', { class: 'small muted' }, '반을 누르면 그 반 학생들의 1·2회 점수를 봅니다. 평균은 점수가 있는 학생만 계산합니다.'),
+      el('div', { class: 'table-wrap fit' }, el('table', { class: 'lean' }, el('thead', {}, head), body))));
+    box.querySelectorAll('.cls-row').forEach((g) => g.addEventListener('click', () => { state.allCls = Number(g.dataset.cls); state.resTab = 'all'; openResults(); }));
+  }
+
+  // 전체 학생 점수: 학번 · 학적 · 회차별 최종 점수, 반별로 묶음
+  const scoreCell = (x) => {
+    if (!x || x.kind === 'ex') return el('td', { class: 'sc muted' }, '—');
+    if (x.score == null) return el('td', { class: 'sc' }, x.kind === 'ing' ? el('span', { class: 'tag t-none' }, '응시 중') : el('span', { class: 'tag t-none' }, '미응시'));
+    return el('td', { class: 'sc' }, String(x.score), x.kind === 'mk' ? el('span', { class: 'tag t-mk' }, '90%') : x.kind === 'base' ? el('span', { class: 'tag t-base' }, '기본점') : null);
+  };
+  $('all-search').addEventListener('input', () => renderAll());
+  function renderAll() {
+    const rounds = state.rounds.map((r) => r.round_no);
+    if (state.allCls === undefined) state.allCls = 'all';
+    const ordered = [...state.myClasses.filter((c) => c <= state.classCount).sort((a, b) => a - b), ...classList().filter((c) => !state.myClasses.includes(c))];
+    selRow($('all-class'), ['all', ...ordered], state.allCls, (c) => (c === 'all' ? '전체' : (state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`)), (c) => { state.allCls = c; renderAll(); });
+    $('all-head').innerHTML = '';
+    $('all-head').append(el('tr', {}, el('th', {}, '학번'), el('th', {}, '학적'),
+      ...rounds.map((r) => el('th', {}, `${r}회 `, el('span', { class: isLocked(r) ? 'badge good' : 'badge' }, isLocked(r) ? '확정됨' : '확정 전')))));
+    const q = $('all-search').value.replace(/\D/g, '');
+    const list = (state.ov || []).filter((s) => (state.allCls === 'all' || s.class_no === state.allCls) && (!q || s.student_no.includes(q)));
+    const body = $('all-body'); body.innerHTML = '';
+    if (!list.length) { body.append(el('tr', {}, el('td', { colspan: 2 + rounds.length, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.'))); return; }
+    state.collapsed = state.collapsed || new Set();
+    const classesShown = [...new Set(list.map((s) => s.class_no))].sort((a, b) => a - b);
+    classesShown.forEach((c) => {
+      const cl = list.filter((s) => s.class_no === c);
+      const act = cl.filter((s) => !s.excluded);
+      const closed = state.collapsed.has(c);
+      const avgs = rounds.map((r) => `${r}회 평균 ${fmt1(avgOf(act.map((s) => s.r[r] && s.r[r].score).filter((v) => v != null)))}`).join(' · ');
+      body.append(el('tr', { class: 'grp', onclick: () => { closed ? state.collapsed.delete(c) : state.collapsed.add(c); renderAll(); } },
+        el('td', { colspan: 2 + rounds.length }, `${closed ? '▸' : '▾'} ${c}반`, el('span', { class: 'sub' }, `대상 ${act.length}명 · ${avgs}`))));
+      if (closed) return;
+      cl.forEach((s) => body.append(el('tr', { class: s.excluded ? 'dim' : '' },
+        el('td', { class: 'sno' }, s.student_no),
+        el('td', {}, s.enrollment && s.enrollment !== '재학' ? el('span', { class: 'badge warn', title: s.note || null }, s.enrollment) : '재학'),
+        ...rounds.map((r) => scoreCell(s.r[r])))));
+    });
+  }
+  $('btn-all-xlsx').addEventListener('click', () => {
+    const rounds = state.rounds.map((r) => r.round_no);
+    const KIND = { mk: '미응시 후 응시(90%)', base: '끝까지 미응시(기본점)', none: '미응시(확정 전)', ing: '응시 중', ex: '대상 아님', '': '응시' };
+    const rows = (state.ov || []).map((s) => {
+      const o = { 학번: s.student_no, 반: s.class_no, 학적: s.enrollment || '' };
+      rounds.forEach((r) => { const x = s.r[r] || {}; o[`${r}회`] = x.score ?? ''; o[`${r}회 근거`] = KIND[x.kind || ''] || ''; o[`${r}회 확정`] = isLocked(r) ? '확정' : '확정 전'; });
+      return o;
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    rows.forEach((_, i) => { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: 0 })]; if (c) c.t = 's'; });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '전체 학생 점수');
+    const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `수행평가_전체학생점수_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+
+  // ---------- 결과: 회차별 상세 ----------
   async function initResults() {
     selRow($('res-round'), state.rounds.map((r) => r.round_no), state.round, (n) => `${n}회`, (n) => { state.round = n; initResults(); });
     if (state.resCls === undefined) state.resCls = state.cls;
@@ -759,7 +924,14 @@
     const body = $('res-body'); body.innerHTML = '';
     if (!shown.length) body.append(el('tr', {}, el('td', { colspan: 8, class: 'muted', style: 'text-align:center;padding:28px' }, '해당하는 학생이 없습니다.')));
     const multiDay = new Set(shown.filter((s) => s.submitted_at).map((s) => mdLabel(s.submitted_at))).size > 1;
+    const grouped = state.resCls === 'all';
+    let lastCls = null;
     shown.forEach((s) => {
+      if (grouped && s.class_no !== lastCls) {
+        lastCls = s.class_no;
+        const cl = shown.filter((x) => x.class_no === s.class_no && !x.excluded);
+        body.append(el('tr', { class: 'grp-d' }, el('td', { colspan: 8 }, `${s.class_no}반`, el('span', { class: 'sub', style: 'margin-left:10px;font-weight:600' }, `대상 ${cl.length}명 · 제출 ${cl.filter((x) => x.status === 'submitted').length}명`))));
+      }
       const flags = [];
       if (s.leaves) flags.push(badge('bad', `이탈 ${s.leaves}회${s.away_seconds ? ' · ' + secText(s.away_seconds) : ''}`, '시험 화면을 벗어난 횟수와 벗어나 있던 시간의 합'));
       if (s.blocked) flags.push(badge('bad', `차단 ${s.blocked}`, '복사·붙여넣기·우클릭·인쇄·단축키 시도'));
