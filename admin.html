@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261204o">
+<link rel="stylesheet" href="css/style.css?v=20261204p">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -261,7 +261,7 @@
         <li>사유는 <b>마지막 응시 기회일(3차 응시일 12/7)</b>의 출결을 기준으로 고릅니다. 그날 응시할 수 있었는데 응시하지 않으면 응시 거부입니다.</li>
         <li>감염병 유증상으로 검사받은 학생은 검사 당일만 인정결이고, <b>음성 판정을 받고도 미응시하면 질병결</b>입니다(규정 단서).</li>
         <li>2차 응시(추가 응시)는 사유와 관계없이 원점수 90%입니다. 사유에 따라 갈리는 것은 3차 응시와 끝까지 미응시뿐입니다.</li>
-        <li>모든 점수는 소수 둘째 자리까지, 기본점수 60점 미만이면 60점입니다. 기준점 순서: ① 다른 수행평가 점수 → ② 직전 학기 컴퓨터시스템일반 → ③ 나머지 학생 평균.</li>
+        <li>모든 점수는 소수 둘째 자리까지, 기본점수 60점 미만이면 60점입니다(인정점 포함). <b>단, 미인정결은 학년 최하점 − 1을 그대로 적용</b>합니다(최하점이 60이면 59). 기준점 순서: ① 다른 수행평가 점수 → ② 직전 학기 컴퓨터시스템일반 → ③ 나머지 학생 평균.</li>
         <li>규정에 없는 예외적인 경우는 임의로 고르지 말고 교과협의(필요하면 학업성적관리위원회)를 거칩니다.</li>
       </ul>
     </details>
@@ -426,12 +426,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261204o"></script>
+<script src="config.js?v=20261204p"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261204o"></script>
-<script src="js/admin.js?v=20261204o"></script>
+<script src="js/docx-parse.js?v=20261204p"></script>
+<script src="js/admin.js?v=20261204p"></script>
 </body>
 </html>

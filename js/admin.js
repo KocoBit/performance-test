@@ -946,7 +946,10 @@
   // 규정 제15조 1.가: 결시 사유 → 인정점 규칙
   const RULE_TEXT = { '90': '기준점 × 90% (인정결, 교과협의회)', '100': '기준점 × 100%', '80': '기준점 × 80%', low: '학년 최하점 − 1점', refuse: '미참여 점수 60점 (응시 거부)' };
   const ruleLabel = (g) => (g.override ? `기준점 × ${nfmt(g.ratio)}% (교사 지정)` : g.rule ? RULE_TEXT[g.rule] : '결시 사유를 고르면 정해짐');
-  const formula = (g) => (g.point == null ? '' : g.rule === 'refuse' && !g.override ? '미참여 점수' : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(g.point)}` : `최하점 ${nfmt(g.low)} − 1 = ${nfmt(g.point)}`);
+  const recogRaw = (g) => Math.round(g.base * g.ratio) / 100;   // 기준점 × 비율(기본점수 보장 전)
+  const formula = (g) => (g.point == null ? '' : g.rule === 'refuse' && !g.override ? '미참여 점수'
+    : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(recogRaw(g))}` + (recogRaw(g) < g.point ? ` → 기본점수 ${nfmt(g.point)}` : '')
+    : `최하점 ${nfmt(g.low)} − 1 = ${nfmt(g.point)}`);
   // 결과 표 점수 칸(확정 전): 규정대로 계산한 인정점과 순위
   function recogCell(s) {
     const g = (state.recog || {})[s.student_no];
@@ -965,7 +968,8 @@
     const calc = () => {
       ratio.disabled = !over.checked;
       const v = num(ratio.value);
-      out.textContent = !over.checked ? '' : v == null || v < 0 || v > 100 || g.base == null ? '' : `→ ${nfmt(g.base)} × ${nfmt(v)}% = ${nfmt(Math.round(g.base * v) / 100)}점`;
+      const bs = (state.rounds.find((x) => x.round_no === r) || {}).base_score || 60, raw = g.base == null ? null : Math.round(g.base * v) / 100;
+      out.textContent = !over.checked ? '' : v == null || v < 0 || v > 100 || g.base == null ? '' : `→ ${nfmt(g.base)} × ${nfmt(v)}% = ${nfmt(raw)}` + (raw < bs ? ` → 기본점수 ${bs}점` : '점');
     };
     over.addEventListener('change', calc); ratio.addEventListener('input', calc); calc();
     modal(`${sno} ${r}회 인정점`, [
@@ -976,7 +980,7 @@
         el('div', { style: 'margin-top:4px' }, `결시 사유 ${g.category} → ${ruleLabel(g)}`),
         el('div', { style: 'margin-top:4px;font-size:1.15rem' }, el('strong', {}, g.point == null ? '인정점: 결시 사유를 먼저 고르세요' : `인정점 ${nfmt(g.point)}점`), g.point == null ? null : ` (${formula(g)})`),
         g.rank === 3 ? el('div', { class: 'small', style: 'margin-top:4px' }, '직전 학기 점수를 올리면 2순위로 바뀝니다(아래 "직전 학기 점수 올리기").') : null),
-      el('div', { class: 'small muted', style: 'margin-top:10px' }, '기준: 인정결 90%(교과협의회, 규정 제14조 1.아.나) · 생리 인정결·질병결·기타결 80%(규정 제15조) · 미인정결 학년 최하점 − 1점 · 응시 거부 60점(평가계획서 Ⅱ-3-라)'),
+      el('div', { class: 'small muted', style: 'margin-top:10px' }, '기준: 인정결 90%(교과협의회, 규정 제14조 1.아.나) · 생리 인정결·질병결·기타결 80%(규정 제15조) — 60점 미만이면 기본점수 60점 · 미인정결 학년 최하점 − 1점(기본점수 보장 없음) · 응시 거부 60점(평가계획서 Ⅱ-3-라)'),
       el('div', { class: 'field', style: 'margin-top:12px' },
         el('label', { style: 'font-weight:400' }, over, ' 예외: 학업성적관리위원회 결정 등으로 비율을 직접 지정'),
         el('div', { class: 'row', style: 'gap:10px' }, ratio, '%', out)),
