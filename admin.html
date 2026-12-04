@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261204f">
+<link rel="stylesheet" href="css/style.css?v=20261204g">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -227,7 +227,7 @@
         </table>
       </div>
       <div class="legend small muted">
-        <div><span class="tag t-mk">90%</span> 미응시 후 응시(원점수의 90%, 짝수 맞춤) · <span class="tag t-rc">인정점</span> 끝까지 미응시(규정 제15조: 순위별 기준점 × 결시 사유 비율, 미인정결은 학년 최하점 − 1) · <span class="tag t-none">미응시</span> 아직 응시 안 함</div>
+        <div><span class="tag t-mk">90%</span> 추가 응시(원점수의 90%, 소수 둘째 자리까지) · <span class="tag t-rc">인정점</span> 끝까지 미응시(규정 제15조: 순위별 기준점 × 결시 사유 비율, 미인정결은 학년 최하점 − 1) · <span class="tag t-none">미응시</span> 아직 응시 안 함</div>
         <div>반 제목 줄을 누르면 그 반을 접거나 펼칩니다. 확정된 회차는 확정 점수, 확정 전 회차는 지금 계산된 점수입니다.</div>
       </div>
     </div>
@@ -253,7 +253,7 @@
       </table>
     </div>
     <div class="legend small muted">
-      <div><strong>최종 점수</strong> — 미응시 처리된 학생은 원점수의 90%를 가까운 짝수로 맞춘 점수입니다(딱 중간이면 올림, 기본점보다 낮으면 기본점). 원점수는 점수 아래에 작게 나옵니다.</div>
+      <div><strong>최종 점수</strong> — 미응시 처리 후 추가 응시한 학생은 원점수의 90%입니다(소수 셋째 자리에서 반올림해 둘째 자리까지, 교과협의록 기준). 원점수는 점수 아래에 작게 나옵니다.</div>
       <div><strong>미응시 처리</strong> — 회차를 처음 닫을 때 응시하지 않은 재학생은 자동으로 체크됩니다. 빠진 학생은 직접 체크하고, 잘못 체크됐으면 끄면 됩니다.</div>
       <div><strong>감독 기록</strong> — 이탈 횟수·시간, 차단 시도, 복귀 직후 답(이탈에서 돌아와 20초 안에 고른 답), 시간 조정을 모아 보여 줍니다. 알림 창이나 실수로도 생길 수 있으니 '상세'에서 시간 순서를 확인한 뒤 판단하세요.</div>
     </div>
@@ -399,12 +399,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261204f"></script>
+<script src="config.js?v=20261204g"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261204f"></script>
-<script src="js/admin.js?v=20261204f"></script>
+<script src="js/docx-parse.js?v=20261204g"></script>
+<script src="js/admin.js?v=20261204g"></script>
 </body>
 </html>

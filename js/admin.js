@@ -858,7 +858,7 @@
     if (block.length) nodes.push(list('먼저 해결해야 할 것', block, 'bad'));
     nodes.push(list('확정하면 이렇게 저장됩니다', [
       `응시: ${k.normal}명 (원점수 그대로)`,
-      `미응시 후 응시: ${k.makeup_taken}명 (원점수의 90%, 짝수 맞춤)`,
+      `미응시 후 응시: ${k.makeup_taken}명 (원점수의 90%, 소수 둘째 자리까지)`,
       `끝까지 미응시 → 인정점(규정 제15조): ${k.base_applied.length}명${k.base_applied.length ? ' (' + k.base_applied.map((g) => `${g.student_no} ${g.point == null ? '사유 필요' : nfmt(g.point) + '점'}`).join(', ') + ')' : ''}`,
       `대상 아님(점수 없음): ${k.excluded.length}명${k.excluded.length ? ' (' + k.excluded.map((x) => `${x.student_no} ${x.enrollment}`).join(', ') + ')' : ''}`,
     ], 'good'));
@@ -1245,7 +1245,7 @@
     const r = round || state.round, cls = s.class_no || state.cls;
     const rd = state.rounds.find((x) => x.round_no === r) || { base_score: 60 };
     const raw = s.status === 'submitted' ? s.score : null;
-    const mk = (v) => Math.max(rd.base_score, Math.floor((v * 0.9) / 2 + 0.5) * 2);
+    const mk = (v) => Math.max(rd.base_score, Math.round(v * 90) / 100);
     let change;
     if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : '아직 응시 기록이 없습니다. 3차시에도 응시하지 않으면 확정할 때 인정점(규정 제15조: 순위별 기준점 × 결시 사유 비율)이 들어갑니다.';
     else change = raw != null ? `지금 ${mk(raw)}점 (원점수 ${raw}점의 90%) → 해제하면 ${raw}점 (원점수 그대로)` : '응시 기록이 없는 학생입니다. 해제하면 응시 기록도 미응시 처리도 없어 그 반을 확정할 수 없습니다. 응시하게 하거나 다시 체크하세요.';
