@@ -1100,7 +1100,8 @@
       else {
         const ws = r.areas.reduce((s, a) => s + a.wt, 0);
         v = Math.round(r.areas.reduce((s, a, k) => s + (N(r.scores[k]) / (a.full || 100)) * 100 * a.wt, 0) / ws * 100) / 100;
-        if (isNum(r.sum) && Math.abs(N(r.sum) - v) > 0.05) why = `합계(${r.sum})와 계산값 다름`;
+        const raw = r.scores.reduce((t, x) => t + N(x), 0);   // 나이스 '합계'가 원점수 단순 합(200점 만점)인 경우도 있음
+        if (isNum(r.sum) && Math.abs(N(r.sum) - v) > 0.05 && Math.abs(N(r.sum) - raw) > 0.05) why = `합계(${r.sum})가 영역 점수와 맞지 않음`;
         else if (v < 0 || v > 100) why = '0~100 벗어남';
       }
       return { ...r, v, why, known: known.has(r.sno) };
