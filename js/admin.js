@@ -1024,13 +1024,21 @@
     const file = el('input', { type: 'file', accept: '.xlsx,.xls,.csv' });
     const prev = el('div', {});
     body.append(
-      el('div', { class: 'small muted' }, '학번과 영역별 점수(또는 평균)만 있으면 됩니다. 연구부에서 받은 직전 학기 영역별 수행 점수를 서식에 붙여 넣어 올리세요. 같은 학번을 다시 올리면 새 값으로 바뀝니다.'),
+      el('div', { class: 'small muted' }, '나이스에서 받은 1학기 컴퓨터시스템일반 수행평가 파일(반/번호·성명·영역별 점수·합계)을 고치지 말고 그대로 올리세요. 전교생이 들어 있어도 됩니다. 명단에 있는 학생만 저장하며, 성명은 확인용으로 화면에만 보이고 저장하지 않습니다. 같은 학번을 다시 올리면 새 값으로 바뀝니다.'),
       el('div', { class: 'row', style: 'gap:8px' },
         el('button', { class: 'btn', type: 'button', onclick: prevTemplate }, '서식 받기(엑셀)'), file),
       prev);
     file.addEventListener('change', async () => {
       const f = file.files[0]; if (!f) return;
-      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+      const buf = await f.arrayBuffer();
+      let wb;
+      try { wb = XLSX.read(buf, { type: 'array' }); }
+      catch (e) {   // 옛 .xls 형식은 전체판 라이브러리가 필요 — 그때만 불러옴
+        await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'vendor/xlsx.full.min.js'; sc.onload = ok; sc.onerror = no; document.head.append(sc); });
+        try { wb = XLSX.read(buf, { type: 'array' }); } catch (e2) { prev.innerHTML = ''; prev.append(el('div', { class: 'notice bad' }, '파일을 읽지 못했습니다. 엑셀에서 열어 .xlsx로 다시 저장해 올려 보세요.')); return; }
+      }
+      const neis = neisParse(wb);
+      if (neis) { neisPreview(prev, neis, file); return; }
       const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
       prevPreview(prev, rows, file);
     });
@@ -1050,6 +1058,74 @@
     a.download = '직전학기_유사과목_수행평가_서식.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
     toast(snos.length ? `2·3순위 학생 ${snos.length}명의 학번을 채웠습니다. 영역 이름은 바꿔도 됩니다.` : '해당 학생이 없어 빈 서식을 받았습니다.');
+  }
+  // 나이스 수행평가 파일: '반/번호' 머리글 줄을 찾아 읽음(모든 시트, 반마다 반복되는 머리글·제목 줄은 건너뜀)
+  function neisParse(wb) {
+    const clean = (v) => String(v == null ? '' : v).replace(/\s*\n\s*/g, '').replace(/\s+/g, ' ').trim();
+    let cols = null; const rows = [];
+    for (const name of wb.SheetNames) {
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false });
+      for (const line of aoa) {
+        const cells = line.map(clean);
+        const iBn = cells.findIndex((c) => /^반\s*\/\s*번호$/.test(c));
+        if (iBn >= 0) {   // 머리글 줄
+          const areas = [];
+          cells.forEach((c, i) => {
+            const m = c.match(/만점\s*([\d.]+)\s*,\s*([\d.]+)\s*%/);
+            if (m) areas.push({ i, name: c.replace(/\(?\s*만점.*$/, '').trim() || `영역${areas.length + 1}`, full: Number(m[1]), wt: Number(m[2]) });
+          });
+          cols = { bn: iBn, name: cells.findIndex((c) => /^성\s*명$/.test(c)), sum: cells.findIndex((c) => /^합\s*계$/.test(c)), areas };
+          continue;
+        }
+        if (!cols || !cols.areas.length) continue;
+        const m = (cells[cols.bn] || '').match(/^(\d{1,2})\s*[/\-.]\s*(\d{1,2})$/);
+        if (!m) continue;
+        rows.push({ sno: `1${String(Number(m[1])).padStart(2, '0')}${String(Number(m[2])).padStart(2, '0')}`, ban: cells[cols.bn],
+          name: cols.name >= 0 ? cells[cols.name] : '', scores: cols.areas.map((a) => cells[a.i]),
+          sum: cols.sum >= 0 ? cells[cols.sum] : '', areas: cols.areas });
+      }
+    }
+    return rows.length ? rows : null;
+  }
+  async function neisPreview(box, rows, file) {
+    box.innerHTML = '';
+    const isNum = (v) => String(v).trim() !== '' && !isNaN(Number(String(v).replace(/,/g, '')));
+    const N = (v) => Number(String(v).replace(/,/g, ''));
+    const { data: st } = await sb.from('students').select('student_no');
+    const known = new Set((st || []).map((s) => s.student_no));
+    const data = rows.map((r) => {
+      let v = null, why = '';
+      if (r.scores.some((x) => !isNum(x))) why = '영역 점수 빈칸';
+      else {
+        const ws = r.areas.reduce((s, a) => s + a.wt, 0);
+        v = Math.round(r.areas.reduce((s, a, k) => s + (N(r.scores[k]) / (a.full || 100)) * 100 * a.wt, 0) / ws * 100) / 100;
+        if (isNum(r.sum) && Math.abs(N(r.sum) - v) > 0.05) why = `합계(${r.sum})와 계산값 다름`;
+        else if (v < 0 || v > 100) why = '0~100 벗어남';
+      }
+      return { ...r, v, why, known: known.has(r.sno) };
+    });
+    const mine = data.filter((x) => x.known);
+    const ok = mine.filter((x) => !x.why);
+    const bad = mine.filter((x) => x.why);
+    const a0 = rows[0].areas;
+    box.append(el('div', { class: 'notice', style: 'margin-bottom:8px' },
+      `파일 ${data.length}명 중 이 사이트 명단에 있는 학생 ${mine.length}명을 읽었습니다. 기준점 = ${a0.map((a) => `${a.name}(만점 ${a.full}, ${a.wt}%)`).join(' + ')} → 100점 환산 합계. 성명은 확인용이며 저장하지 않습니다.`));
+    box.append(el('div', { class: 'table-wrap fit inner', style: 'max-height:360px;overflow:auto' }, el('table', { class: 'lean' },
+      el('thead', {}, el('tr', {}, el('th', {}, '반/번호'), el('th', {}, '성명'), el('th', {}, '→ 학번'),
+        ...a0.map((a) => el('th', { class: 'num' }, a.name)), el('th', { class: 'num' }, '파일 합계'), el('th', { class: 'num' }, '기준점'))),
+      el('tbody', {}, mine.map((x) => el('tr', {}, el('td', {}, x.ban), el('td', {}, x.name), el('td', { class: 'sno' }, x.sno),
+        ...x.scores.map((s) => el('td', { class: 'num' }, s)), el('td', { class: 'num' }, x.sum),
+        el('td', { class: 'num', style: 'font-weight:800' }, x.why ? el('span', { class: 'badge warn' }, x.why) : nfmt(x.v))))))));
+    if (bad.length) box.append(el('div', { class: 'notice warn', style: 'margin-top:8px' }, `올리지 않는 ${bad.length}명: ${bad.map((x) => `${x.sno}(${x.why})`).join(', ')}`));
+    box.append(el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'spacer' }),
+      el('button', { class: 'btn primary', type: 'button', disabled: ok.length ? null : true, onclick: async () => {
+        const payload = ok.map((x) => ({ student_no: x.sno, score: x.v,
+          detail: { 방식: '나이스 파일(반영비율 적용 100점 환산 합계)', 영역: Object.fromEntries(x.areas.map((a, k) => [`${a.name}(만점 ${a.full}, ${a.wt}%)`, N(x.scores[k])])) } }));
+        const res = await rpc('admin_upload_prev_scores', { p_rows: payload });
+        if (!res) return;
+        toast(`직전 학기 점수 ${res.saved}명 저장`);
+        file.value = ''; box.innerHTML = ''; initResults();
+      } }, `${ok.length}명 저장`)));
   }
   function prevPreview(box, rows, file) {
     box.innerHTML = '';
@@ -1081,7 +1157,7 @@
       const data = rows.map((r) => ({ sno: String(r[kSno]).replace(/\D/g, ''), r, v: calc(r) })).filter((x) => x.sno);
       const ok = data.filter((x) => x.v != null && x.v >= 0 && x.v <= 100);
       const bad = data.filter((x) => !(x.v != null && x.v >= 0 && x.v <= 100));
-      out.append(el('div', { class: 'table-wrap fit', style: 'max-height:320px;overflow:auto' }, el('table', { class: 'lean' },
+      out.append(el('div', { class: 'table-wrap fit inner', style: 'max-height:320px;overflow:auto' }, el('table', { class: 'lean' },
         el('thead', {}, el('tr', {}, el('th', {}, '학번'), ...(useAvg ? [] : areas.map((a) => el('th', { class: 'num' }, a))), el('th', { class: 'num' }, '기준점(평균)'))),
         el('tbody', {}, data.map((x) => el('tr', {}, el('td', { class: 'sno' }, x.sno), ...(useAvg ? [] : areas.map((a) => el('td', { class: 'num' }, String(x.r[a])))),
           el('td', { class: 'num', style: 'font-weight:800' }, x.v == null ? el('span', { class: 'badge warn' }, '점수 없음') : nfmt(x.v))))))));
