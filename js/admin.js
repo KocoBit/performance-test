@@ -1123,10 +1123,10 @@
     const { data: st } = await sb.from('students').select('student_no, class_no, enrollment, excluded');
     const stu = new Map((st || []).map((s) => [s.student_no, s]));
     const known = new Set(stu.keys());
-    const CHG = (n) => ((n || '').match(/전출|자퇴/) || [])[0] || '';   // 나이스 비고의 학적변동(전출·자퇴)
+    const CHG = (n) => ((n || '').match(/전출|자퇴|위탁|휴학/) || [])[0] || '';   // 나이스 비고의 학적변동
     const data = rows.map((r) => {
       let v = null, why = '';
-      if (r.scores.some((x) => !isNum(x))) why = '영역 점수 빈칸';
+      if (r.scores.some((x) => !isNum(x))) why = CHG(r.note) || '영역 점수 빈칸';   // 비고(자퇴·전출 등)가 있으면 그 사유로
       else {
         const ws = r.areas.reduce((s, a) => s + a.wt, 0);
         v = Math.round(r.areas.reduce((s, a, k) => s + (N(r.scores[k]) / (a.full || 100)) * 100 * a.wt, 0) / ws * 100) / 100;
@@ -1177,7 +1177,13 @@
         ...x.scores.map((s) => el('td', { class: 'num' }, s)), el('td', { class: 'num' }, x.sum),
         el('td', { class: 'num', style: 'font-weight:800' }, x.why ? el('span', { class: 'badge warn' }, x.why) : nfmt(x.v)),
         el('td', {}, x.note), el('td', {}, x.cur === '재학' ? x.cur : el('span', { class: 'badge' }, x.cur))))))));
-    if (bad.length) box.append(el('div', { class: 'notice warn', style: 'margin-top:8px' }, `올리지 않는 ${bad.length}명: ${bad.map((x) => `${x.sno}(${x.why})`).join(', ')}`));
+    if (bad.length) {
+      const byChg = bad.filter((x) => x.why === x.chg && x.chg), need = bad.filter((x) => !(x.why === x.chg && x.chg));
+      const grp = {}; byChg.forEach((x) => { (grp[x.chg] = grp[x.chg] || []).push(x.sno); });
+      box.append(el('div', { class: 'notice warn', style: 'margin-top:8px' }, `올리지 않는 ${bad.length}명`,
+        byChg.length ? el('div', { class: 'small', style: 'margin-top:4px' }, '학적변동: ' + Object.entries(grp).map(([k, v]) => `${k} ${v.length}명(${v.join(', ')})`).join(' / ')) : null,
+        need.length ? el('div', { style: 'margin-top:4px;font-weight:700' }, '확인 필요: ' + need.map((x) => `${x.sno}(${x.why})`).join(', ')) : null));
+    }
     box.append(el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'spacer' }),
       el('button', { class: 'btn primary', type: 'button', disabled: ok.length ? null : true, onclick: async () => {
         const payload = ok.map((x) => ({ student_no: x.sno, score: x.v,
