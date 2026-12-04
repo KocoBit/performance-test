@@ -435,6 +435,12 @@
   const ENROLL = ['재학', '자퇴', '위탁', '전출', '휴학', '기타'];
   // 결시 사유(학적처럼 고르기). 인정점 비율은 학업성적관리규정 확인 뒤에 넣는다
   const ABS_CATS = ['인정결', '생리 인정결', '질병결', '미인정결', '기타결', '응시 거부', '미분류'];
+  const ABS_TIP = { '인정결': '감염병(독감 등교 중지)·천재지변·경조사·공적 의무·학교장 허가 활동 — 3차 90%, 미응시 기준점 90%',
+    '생리 인정결': '생리통 결석(나이스 출석인정이어도) — 3차 80%, 미응시 기준점 80%',
+    '질병결': '진단서(소견서) 또는 학부모 의견서를 낸 질병 결석 — 3차 80%, 미응시 기준점 80%',
+    '미인정결': '태만·출석 거부·출석정지 등 — 3차 80%, 미응시 학년 최하점 − 1',
+    '기타결': '가족 봉양·간병 등 학교장이 인정한 개인 사정 — 3차 80%, 미응시 기준점 80%',
+    '응시 거부': '출석했지만 응시하지 않겠다고 함 — 미참여 점수 60', '미분류': '아직 고르지 않음(마감 불가)' };
   async function loadAbsCats(round) {
     const { data } = await sb.from('absences').select('student_no,category,reason').eq('round_no', round);
     state.absCat = Object.fromEntries((data || []).map((a) => [a.student_no, a]));
@@ -442,7 +448,7 @@
   function absCatSelect(s, round, after) {
     const cur = (state.absCat[s.student_no] || {}).category || '미분류';
     const sel = el('select', { class: 'enroll' + (cur === '미분류' ? ' off' : ''), 'aria-label': `${s.student_no} 결시 사유`, title: (state.absCat[s.student_no] || {}).reason || null },
-      ABS_CATS.map((v) => el('option', { value: v, selected: v === cur ? true : null }, v)));
+      ABS_CATS.map((v) => el('option', { value: v, title: ABS_TIP[v], selected: v === cur ? true : null }, v)));
     sel.addEventListener('focus', () => { state.pauseMonitor = true; });
     sel.addEventListener('blur', () => { state.pauseMonitor = false; });
     sel.addEventListener('change', async () => {

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261204n">
+<link rel="stylesheet" href="css/style.css?v=20261204o">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -116,6 +116,10 @@
   details.prev-up { border-top: 1px solid var(--line); padding-top: 12px; }
   .card > details.prev-up:first-child { border-top: 0; padding-top: 0; }
   details.prev-up summary { cursor: pointer; font-weight: 700; }
+  details.abs-guide summary { cursor: pointer; font-weight: 700; }
+  details.abs-guide summary .sub { font-weight: 400; margin-left: 8px; }
+  details.abs-guide td { white-space: normal; vertical-align: top; }
+  details.abs-guide td:first-child, details.abs-guide td.num { white-space: nowrap; }
   table.all-scores td.sc { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   table.all-scores tr.grp td { background: #eaf0fb; font-weight: 800; cursor: pointer; position: sticky; top: calc(var(--topbar-h, 0px) + 41px); z-index: 4; }
   table.all-scores tr.grp td .sub { font-weight: 600; margin-left: 10px; }
@@ -241,6 +245,26 @@
       <div class="spacer"></div>
       <button class="btn" type="button" id="btn-xlsx">엑셀로 받기(전체 항목)</button>
     </div>
+    <details class="card abs-guide" id="abs-guide">
+      <summary>결시 사유 고르는 법 <span class="sub">학업성적관리규정 제15조 · 교과협의 결과 — 두 선생님이 같은 기준으로 고르도록</span></summary>
+      <div class="table-wrap" style="margin-top:12px"><table class="lean">
+        <thead><tr><th>고를 사유</th><th>해당하는 경우</th><th class="num">추가 응시(3차)</th><th class="num">끝까지 미응시</th></tr></thead>
+        <tbody>
+          <tr><td><b>인정결</b></td><td>법정 감염병(독감 등교 중지 등)·천재지변, 경조사, 병역 등 공적 의무, 학교장 허가 대회·현장실습·교외체험학습, 학교폭력 피해 보호 조치 등</td><td class="num">원점수 90%</td><td class="num">기준점 90%</td></tr>
+          <tr><td><b>질병결</b></td><td>질병으로 인한 결석 — 의사 진단서(소견서) 또는 <b>학부모(보호자) 의견서</b>를 붙인 결석계(교과협의), 기저·만성질환, 건강장애 학생</td><td class="num">원점수 80%</td><td class="num">기준점 80%</td></tr>
+          <tr><td><b>생리 인정결</b></td><td>생리통으로 인한 결석 — <b>나이스에서 '출석인정'이어도 이것을 고름</b> (규정상 80%)</td><td class="num">원점수 80%</td><td class="num">기준점 80%</td></tr>
+          <tr><td><b>기타결</b></td><td>부모·가족 봉양, 가사 조력, 간병 등 학교장이 인정한 부득이한 개인 사정, 기타 합당한 사유</td><td class="num">원점수 80%</td><td class="num">기준점 80%</td></tr>
+          <tr><td><b>미인정결</b></td><td>태만·가출·출석 거부 등 고의 결석, 출석정지, 가정학습기간, 범법 행위, 학업중단 숙려 기간, 기타 합당하지 않은 사유</td><td class="num">원점수 80%</td><td class="num">학년 최하점 − 1</td></tr>
+          <tr><td><b>응시 거부</b></td><td>출석했지만 응시하지 않겠다고 한 경우(미수행) — 결석이면 위의 결시 사유를 고름</td><td class="num">—</td><td class="num">미참여 점수 60</td></tr>
+        </tbody></table></div>
+      <ul class="small" style="margin:10px 0 0;padding-left:18px;line-height:1.7">
+        <li>사유는 <b>마지막 응시 기회일(3차 응시일 12/7)</b>의 출결을 기준으로 고릅니다. 그날 응시할 수 있었는데 응시하지 않으면 응시 거부입니다.</li>
+        <li>감염병 유증상으로 검사받은 학생은 검사 당일만 인정결이고, <b>음성 판정을 받고도 미응시하면 질병결</b>입니다(규정 단서).</li>
+        <li>2차 응시(추가 응시)는 사유와 관계없이 원점수 90%입니다. 사유에 따라 갈리는 것은 3차 응시와 끝까지 미응시뿐입니다.</li>
+        <li>모든 점수는 소수 둘째 자리까지, 기본점수 60점 미만이면 60점입니다. 기준점 순서: ① 다른 수행평가 점수 → ② 직전 학기 컴퓨터시스템일반 → ③ 나머지 학생 평균.</li>
+        <li>규정에 없는 예외적인 경우는 임의로 고르지 말고 교과협의(필요하면 학업성적관리위원회)를 거칩니다.</li>
+      </ul>
+    </details>
     <div class="card stack" id="final-card"></div>
     <div class="card stack" id="recog-card"></div>
     <div class="kpis" id="res-kpis"></div>
@@ -402,12 +426,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261204n"></script>
+<script src="config.js?v=20261204o"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261204n"></script>
-<script src="js/admin.js?v=20261204n"></script>
+<script src="js/docx-parse.js?v=20261204o"></script>
+<script src="js/admin.js?v=20261204o"></script>
 </body>
 </html>
