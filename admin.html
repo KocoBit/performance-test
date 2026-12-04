@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261204i">
+<link rel="stylesheet" href="css/style.css?v=20261204j">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -114,6 +114,7 @@
   .rank-list li.on { color: var(--text); font-weight: 800; }
   button.linkish { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; color: inherit; text-decoration: underline dotted; text-underline-offset: 4px; }
   details.prev-up { border-top: 1px solid var(--line); padding-top: 12px; }
+  .card > details.prev-up:first-child { border-top: 0; padding-top: 0; }
   details.prev-up summary { cursor: pointer; font-weight: 700; }
   table.all-scores td.sc { font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   table.all-scores tr.grp td { background: #eaf0fb; font-weight: 800; cursor: pointer; position: sticky; top: calc(var(--topbar-h, 0px) + 41px); z-index: 4; }
@@ -401,12 +402,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261204i"></script>
+<script src="config.js?v=20261204j"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261204i"></script>
-<script src="js/admin.js?v=20261204i"></script>
+<script src="js/docx-parse.js?v=20261204j"></script>
+<script src="js/admin.js?v=20261204j"></script>
 </body>
 </html>

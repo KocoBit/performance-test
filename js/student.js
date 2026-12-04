@@ -663,7 +663,7 @@
         const d = el('div', 'muted', x.base ? '미응시 · 기본점' : `맞힌 문항 ${x.correct} / ${x.total}`);
         row.append(s, d); card.appendChild(row);
         if (x.base) card.appendChild(el('p', 'small muted', '이 회차에 끝까지 응시하지 않아 기본점이 적용되었습니다(교과협의회 결정).'));
-        if (x.makeup && x.raw_score != null) card.appendChild(el('p', 'small muted', `미응시 후 응시: 추가 응시 점수입니다 (원점수 ${x.raw_score}점에 교과협의 비율 적용, 소수 둘째 자리까지).`));
+        if (x.makeup && x.raw_score != null) card.appendChild(el('p', 'small muted', `추가 응시 점수입니다 (원점수 ${x.raw_score}점에 교과협의 비율 적용, 소수 둘째 자리까지).`));
         if (!x.review && !x.base) card.appendChild(el('p', 'small muted', '문항별 정답은 모든 응시가 끝난 뒤 공개됩니다.'));
         if (x.finalized) card.appendChild(el('span', 'badge good', '점수 확정'));
       }

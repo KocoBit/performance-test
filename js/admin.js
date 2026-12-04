@@ -661,8 +661,9 @@
     const mk = rounds.reduce((a, r) => a + act.filter((s) => s.r[r] && s.r[r].kind === 'mk').length, 0);
     const base = rounds.reduce((a, r) => a + act.filter((s) => s.r[r] && ['base', 'rc', 'rcp', 'none'].includes(s.r[r].kind)).length, 0);
     const allLocked = rounds.every((r) => lockedCount(r) === classList().length);
-    kp.append(k('미응시 후 응시(90%)', `${mk}건`, '회차 합'), k('끝까지 미응시(인정점)', `${base}건`, allLocked ? '회차 합' : '회차 합 · 확정하면 최종 점수'));
+    kp.append(k('추가 응시(90%·80%)', `${mk}건`, '회차 합'), k('끝까지 미응시(인정점)', `${base}건`, allLocked ? '회차 합' : '회차 합 · 확정하면 최종 점수'));
     box.append(kp);
+    box.append(el('div', { class: 'card stack' }, prevUploadBox(true)));
 
     // 반별 평균: 점 그래프(60~100점 구간) — 막대는 0부터 그려야 해서 차이가 안 보임
     const classes = classList();
@@ -706,7 +707,7 @@
     // 반별 요약 표
     const head = el('tr', {}, el('th', {}, '반'), el('th', { class: 'num' }, '응시 대상'),
       ...rounds.map((r) => el('th', { class: 'num' }, `${r}회 평균`)),
-      el('th', { class: 'num' }, '미응시 후 응시'), el('th', { class: 'num' }, '끝까지 미응시(인정점)'));
+      el('th', { class: 'num' }, '추가 응시'), el('th', { class: 'num' }, '끝까지 미응시(인정점)'));
     const body = el('tbody', {});
     classes.forEach((c) => {
       const cl = act.filter((s) => s.class_no === c);
@@ -759,7 +760,7 @@
   }
   $('btn-all-xlsx').addEventListener('click', () => {
     const rounds = state.rounds.map((r) => r.round_no);
-    const KIND = { mk: '미응시 후 응시(90%)', base: '끝까지 미응시(기본점)', rc: '인정점(규정 제15조)', rcp: '인정점(확정 전 계산값)', none: '미응시(확정 전)', ing: '응시 중', ex: '대상 아님', '': '응시' };
+    const KIND = { mk: '추가 응시(90%·80%)', base: '끝까지 미응시(기본점)', rc: '인정점(규정 제15조)', rcp: '인정점(확정 전 계산값)', none: '미응시(확정 전)', ing: '응시 중', ex: '대상 아님', '': '응시' };
     const rows = (state.ov || []).map((s) => {
       const o = { 학번: s.student_no, 반: s.class_no, 학적: s.enrollment || '' };
       rounds.forEach((r) => { const x = s.r[r] || {}; o[`${r}회`] = x.score ?? ''; o[`${r}회 근거`] = KIND[x.kind || ''] || ''; o[`${r}회 확정`] = isLocked(r, s.class_no) ? '확정' : '확정 전'; });
@@ -1011,13 +1012,13 @@
             el('td', {}, locked ? el('span', { class: 'sub' }, '확정 🔒') : el('button', { class: 'btn sm', type: 'button', onclick: () => recogModal(g.student_no) }, '근거·예외')));
         })))));
     }
-    card.append(prevUploadBox());
+    card.append(el('div', { class: 'small muted', style: 'margin-top:8px' }, '2순위 기준점(직전 학기 컴퓨터시스템일반 점수)은 결과 → 대시보드의 "직전 학기 점수 올리기"에서 올립니다.'));
   }
   // 직전 학기 유사과목 수행평가 점수 올리기(2순위 기준점)
-  function prevUploadBox() {
+  function prevUploadBox(open) {
     const box = el('details', { class: 'prev-up' });
     const info = el('span', { class: 'sub', style: 'margin-left:8px' }, '');
-    sb.from('prev_scores').select('student_no', { count: 'exact', head: true }).then(({ count }) => { info.textContent = count ? `올린 학생 ${count}명` : '아직 없음'; });
+    sb.from('prev_scores').select('student_no', { count: 'exact', head: true }).then(({ count }) => { info.textContent = count ? `올린 학생 ${count}명` : '아직 없음'; if (open && !count) box.open = true; });
     box.append(el('summary', {}, '직전 학기 점수 올리기 (2순위: 컴퓨터시스템일반 수행평가)', info));
     const body = el('div', { class: 'stack', style: 'margin-top:12px' });
     box.append(body);
@@ -1124,7 +1125,7 @@
         const res = await rpc('admin_upload_prev_scores', { p_rows: payload });
         if (!res) return;
         toast(`직전 학기 점수 ${res.saved}명 저장`);
-        file.value = ''; box.innerHTML = ''; initResults();
+        file.value = ''; box.innerHTML = ''; openResults();
       } }, `${ok.length}명 저장`)));
   }
   function prevPreview(box, rows, file) {
@@ -1170,7 +1171,7 @@
           if (!res) return;
           toast(`직전 학기 점수 ${res.saved}명 저장`);
           if (res.unknown && res.unknown.length) modal('등록되지 않은 학번', [el('p', {}, `학생 명단에 없는 학번이라 건너뛰었습니다: ${res.unknown.join(', ')}`)]);
-          file.value = ''; initResults();
+          file.value = ''; openResults();
         } }, `${ok.length}명 올리기`)));
     };
     if (!useAvg) {
@@ -1318,7 +1319,7 @@
     }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
     chk.addEventListener('change', () => setAbsent(s, chk.checked, after, undefined, chk));
-    const lab = el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? '지각 등으로 정규 시간에 응시할 학생이었다면 체크를 풀어 원점수로 인정하세요.' : '체크하면 미응시 처리(이후 응시하면 원점수의 90%)' }, chk);
+    const lab = el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? '지각 등으로 정규 시간에 응시할 학생이었다면 체크를 풀어 원점수로 인정하세요.' : '체크하면 미응시 처리(이후 추가 응시하면 원점수의 90%, 3차 응시는 결시 사유에 따라 80%)' }, chk);
     if (!s.absent) return lab;
     return el('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap' }, lab, absCatSelect(s, state.round, after));
   }
@@ -1329,7 +1330,7 @@
     const raw = s.status === 'submitted' ? s.score : null;
     const mk = (v) => Math.max(rd.base_score, Math.round(v * 90) / 100);
     let change;
-    if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : '아직 응시 기록이 없습니다. 추가 응시에도 응시하지 않으면 확정할 때 인정점(규정 제15조: 순위별 기준점 × 결시 사유 비율)이 들어갑니다.';
+    if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%, 3차 응시이고 인정결이 아니면 80%)` : '아직 응시 기록이 없습니다. 추가 응시에도 응시하지 않으면 확정할 때 인정점(규정 제15조: 순위별 기준점 × 결시 사유 비율)이 들어갑니다.';
     else change = raw != null ? `지금 ${mk(raw)}점 (원점수 ${raw}점의 90%) → 해제하면 ${raw}점 (원점수 그대로)` : '응시 기록이 없는 학생입니다. 해제하면 응시 기록도 미응시 처리도 없어 그 반을 확정할 수 없습니다. 응시하게 하거나 다시 체크하세요.';
     const reason = el('input', { type: 'text', placeholder: on ? '메모(선택) 예: 12/2 감기, 진단서 제출' : '예: 지각 — 정규 시간 응시 대상이었음' });
     const cat = el('select', {}, el('option', { value: '' }, '결시 사유를 고르세요'), ABS_CATS.map((v) => el('option', { value: v }, v)));
@@ -1529,7 +1530,7 @@
   function roundCell(s, n) {
     if (s.excluded) return '';
     const st = s.att[n], ab = s.abs.includes(n);
-    if (st === 'submitted') return badge(ab ? 'warn' : 'good', ab ? '제출(미응시 후)' : '제출');
+    if (st === 'submitted') return badge(ab ? 'warn' : 'good', ab ? '제출(추가 응시)' : '제출');
     if (st === 'in_progress') return badge('primary', '응시 중');
     if (st === 'ready') return badge('primary', '입장');
     if (ab) return badge('warn', '미응시');
