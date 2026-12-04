@@ -306,7 +306,7 @@
     const todoStudents = (rows || []).filter((s) => (s.rounds || []).some((x) => x.status !== 'submitted' || x.makeup));
     if (sess && sess.is_open) {
       card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge ' + (sess.final ? 'warn' : 'good') }, `${stage(sess.final)} 열림`),
-        el('span', { class: 'small muted' }, sess.final ? '점수: 인정결 원점수 × 90%, 그 외 결시 사유 × 80% (기본점 보장)' : '점수: 원점수 × 90% (기본점 보장)'),
+        el('span', { class: 'small muted' }, sess.final ? '점수: 인정결 원점수 × 90%, 그 외 결시 사유 × 80% (미참여 점수 60점 보장)' : '점수: 원점수 × 90% (미참여 점수 60점 보장)'),
         el('div', { class: 'spacer' }), el('span', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`)));
       const pinBlock = el('div', { class: 'sess-pin' }, el('div', { class: 'muted small' }, '입장 암호 (칠판에 적어 주세요)'), el('div', { class: 'pin-box' }, sess.pin));
       const guide = el('div', { class: 'small', style: 'line-height:1.7' },
@@ -337,7 +337,7 @@
         el('p', { class: 'small muted', style: 'margin:0' }, `미응시 처리된 학생이 한 시간에 응시합니다. 입장 암호는 하나이고, 학생은 자기가 빠진 수행평가만 고를 수 있습니다. 지금 대상: ${todoStudents.length}명.`),
         el('div', { class: 'row', style: 'gap:10px' },
           ...[false, true].map((fin) => el('button', { class: 'btn lg ' + (fin ? 'primary' : 'good'), type: 'button', style: 'flex:1', disabled: todoStudents.length ? null : true, onclick: async () => {
-            if (fin && !(await confirmBox('3차 응시(최종 추가 응시) 열기', '이번에 응시한 점수는 결시 사유가 인정결이면 원점수 × 90%, 그 외(병결·생리결·기타결·미인정결)는 원점수 × 80%로 계산됩니다(기본점 보장). 결시 사유를 꼭 확인하세요. 열까요?', '열기'))) return;
+            if (fin && !(await confirmBox('3차 응시(최종 추가 응시) 열기', '이번에 응시한 점수는 결시 사유가 인정결이면 원점수 × 90%, 그 외(병결·생리결·기타결·미인정결)는 원점수 × 80%로 계산됩니다(미참여 점수 60점 보장). 결시 사유를 꼭 확인하세요. 열까요?', '열기'))) return;
             const r = await rpc('admin_makeup_open', { p_class: state.cls, p_final: fin });
             if (r && r.ok) { toast(`${stage(fin)} 입장 암호 ${r.pin}`); initRun(); }
           } }, el('div', {}, `${stage(fin)} 열기`), el('div', { class: 'small', style: 'font-weight:400;opacity:.85' }, fin ? '인정결 × 90% · 그 외 × 80%' : '원점수 × 90%')))),
@@ -732,7 +732,7 @@
   const scoreCell = (x) => {
     if (!x || x.kind === 'ex') return el('td', { class: 'sc muted' }, '—');
     if (x.score == null) return el('td', { class: 'sc' }, x.kind === 'ing' ? el('span', { class: 'tag t-none' }, '응시 중') : el('span', { class: 'tag t-none' }, '미응시'));
-    return el('td', { class: 'sc' }, nfmt(x.score), x.kind === 'mk' ? el('span', { class: 'tag t-mk' }, '90%') : x.kind === 'base' ? el('span', { class: 'tag t-base' }, '기본점')
+    return el('td', { class: 'sc' }, nfmt(x.score), x.kind === 'mk' ? el('span', { class: 'tag t-mk' }, '90%') : x.kind === 'base' ? el('span', { class: 'tag t-base' }, '미참여 점수')
       : x.kind === 'rc' ? el('span', { class: 'tag t-rc' }, '인정점') : x.kind === 'rcp' ? el('span', { class: 'tag t-rc', title: '확정 전 계산값' }, '인정점·확정 전') : null);
   };
   $('all-search').addEventListener('input', () => renderAll());
@@ -766,7 +766,7 @@
   }
   $('btn-all-xlsx').addEventListener('click', () => {
     const rounds = state.rounds.map((r) => r.round_no);
-    const KIND = { mk: '추가 응시(90%·80%)', base: '끝까지 미응시(기본점)', rc: '인정점(규정 제15조)', rcp: '인정점(확정 전 계산값)', none: '미응시(확정 전)', ing: '응시 중', ex: '대상 아님', '': '응시' };
+    const KIND = { mk: '추가 응시(90%·80%)', base: '끝까지 미응시(미참여 점수)', rc: '인정점(규정 제15조)', rcp: '인정점(확정 전 계산값)', none: '미응시(확정 전)', ing: '응시 중', ex: '대상 아님', '': '응시' };
     const rows = (state.ov || []).map((s) => {
       const o = { 학번: s.student_no, 반: s.class_no, 학적: s.enrollment || '' };
       rounds.forEach((r) => { const x = s.r[r] || {}; o[`${r}회`] = x.score ?? ''; o[`${r}회 근거`] = KIND[x.kind || ''] || ''; o[`${r}회 확정`] = isLocked(r, s.class_no) ? '확정' : '확정 전'; });
@@ -871,7 +871,7 @@
     if (block.length) nodes.push(list('먼저 해결해야 할 것', block, 'bad'));
     nodes.push(list('확정하면 이렇게 저장됩니다', [
       `응시: ${k.normal}명 (원점수 그대로)`,
-      `추가 응시: ${k.makeup_taken}명 (2차 응시 원점수 × 90%${k.final_taken ? `, 3차 응시 ${k.final_taken}명은 인정결 × 90%·그 외 × 80%` : ''}, 기본점 보장)`,
+      `추가 응시: ${k.makeup_taken}명 (2차 응시 원점수 × 90%${k.final_taken ? `, 3차 응시 ${k.final_taken}명은 인정결 × 90%·그 외 × 80%` : ''}, 미참여 점수 60점 보장)`,
       `끝까지 미응시 → 인정점(규정 제15조): ${k.base_applied.length}명${k.base_applied.length ? ' (' + k.base_applied.map((g) => `${g.student_no} ${g.point == null ? '사유 필요' : nfmt(g.point) + '점'}`).join(', ') + ')' : ''}`,
       `대상 아님(점수 없음): ${k.excluded.length}명${k.excluded.length ? ' (' + k.excluded.map((x) => `${x.student_no} ${x.enrollment}`).join(', ') + ')' : ''}`,
     ], 'good'));
@@ -946,9 +946,9 @@
   // 규정 제15조 1.가: 결시 사유 → 인정점 규칙
   const RULE_TEXT = { '90': '기준점 × 90% (인정결, 교과협의회)', '100': '기준점 × 100%', '80': '기준점 × 80%', low: '학년 최하점 − 1점', refuse: '미참여 점수 60점 (응시 거부)' };
   const ruleLabel = (g) => (g.override ? `기준점 × ${nfmt(g.ratio)}% (교사 지정)` : g.rule ? RULE_TEXT[g.rule] : '결시 사유를 고르면 정해짐');
-  const recogRaw = (g) => Math.round(g.base * g.ratio) / 100;   // 기준점 × 비율(기본점수 보장 전)
+  const recogRaw = (g) => Math.round(g.base * g.ratio) / 100;   // 기준점 × 비율(미참여 점수 60점 보장 전)
   const formula = (g) => (g.point == null ? '' : g.rule === 'refuse' && !g.override ? '미참여 점수'
-    : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(recogRaw(g))}` + (recogRaw(g) < g.point ? ` → 기본점수 ${nfmt(g.point)}` : '')
+    : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(recogRaw(g))}` + (recogRaw(g) < g.point ? ` → 미참여 점수 ${nfmt(g.point)}` : '')
     : `최하점 ${nfmt(g.low)} − 1 = ${nfmt(g.point)}`);
   // 결과 표 점수 칸(확정 전): 규정대로 계산한 인정점과 순위
   function recogCell(s) {
@@ -969,7 +969,7 @@
       ratio.disabled = !over.checked;
       const v = num(ratio.value);
       const bs = (state.rounds.find((x) => x.round_no === r) || {}).base_score || 60, raw = g.base == null ? null : Math.round(g.base * v) / 100;
-      out.textContent = !over.checked ? '' : v == null || v < 0 || v > 100 || g.base == null ? '' : `→ ${nfmt(g.base)} × ${nfmt(v)}% = ${nfmt(raw)}` + (raw < bs ? ` → 기본점수 ${bs}점` : '점');
+      out.textContent = !over.checked ? '' : v == null || v < 0 || v > 100 || g.base == null ? '' : `→ ${nfmt(g.base)} × ${nfmt(v)}% = ${nfmt(raw)}` + (raw < bs ? ` → 미참여 점수 ${bs}점` : '점');
     };
     over.addEventListener('change', calc); ratio.addEventListener('input', calc); calc();
     modal(`${sno} ${r}회 인정점`, [
@@ -980,7 +980,7 @@
         el('div', { style: 'margin-top:4px' }, `결시 사유 ${g.category} → ${ruleLabel(g)}`),
         el('div', { style: 'margin-top:4px;font-size:1.15rem' }, el('strong', {}, g.point == null ? '인정점: 결시 사유를 먼저 고르세요' : `인정점 ${nfmt(g.point)}점`), g.point == null ? null : ` (${formula(g)})`),
         g.rank === 3 ? el('div', { class: 'small', style: 'margin-top:4px' }, '직전 학기 점수를 올리면 2순위로 바뀝니다(아래 "직전 학기 점수 올리기").') : null),
-      el('div', { class: 'small muted', style: 'margin-top:10px' }, '기준: 인정결 90%(교과협의회, 규정 제14조 1.아.나) · 생리 인정결·질병결·기타결 80%(규정 제15조) — 60점 미만이면 기본점수 60점 · 미인정결 학년 최하점 − 1점(기본점수 보장 없음) · 응시 거부 60점(평가계획서 Ⅱ-3-라)'),
+      el('div', { class: 'small muted', style: 'margin-top:10px' }, '기준: 인정결 90%(교과협의회, 규정 제14조 1.아.나) · 생리 인정결·질병결·기타결 80%(규정 제15조) — 60점 미만이면 미참여 점수 60점 · 미인정결 학년 최하점 − 1점(미참여 점수 보장 없음) · 응시 거부 60점(평가계획서 Ⅱ-3-라)'),
       el('div', { class: 'field', style: 'margin-top:12px' },
         el('label', { style: 'font-weight:400' }, over, ' 예외: 학업성적관리위원회 결정 등으로 비율을 직접 지정'),
         el('div', { class: 'row', style: 'gap:10px' }, ratio, '%', out)),
@@ -1361,7 +1361,7 @@
       let scoreCell;
       if (fz && fz.final_score != null && !fz.taken) {
         const m = /인정점 (\d)순위/.exec(fz.basis || '');
-        scoreCell = [el('div', { class: 'score makeup', title: fz.basis }, nfmt(fz.final_score)), el('div', { class: 'sub', title: fz.basis }, '인정점 ', m ? rankTag(Number(m[1])) : el('span', { class: 'tag t-rc' }, (fz.basis || '').includes('미인정') ? '미인정' : '기본점'))];
+        scoreCell = [el('div', { class: 'score makeup', title: fz.basis }, nfmt(fz.final_score)), el('div', { class: 'sub', title: fz.basis }, '인정점 ', m ? rankTag(Number(m[1])) : el('span', { class: 'tag t-rc' }, (fz.basis || '').includes('미인정') ? '미인정' : (fz.basis || '').includes('응시 거부') ? '응시 거부' : '미참여 점수'))];
       }
       else if (fz && fz.final_score != null) scoreCell = [el('div', { class: 'score' + (fz.absent && fz.final_score !== fz.raw_score ? ' makeup' : '') }, fz.final_score),
         el('div', { class: 'sub' }, (fz.absent ? `원점수 ${fz.raw_score} · ` : '') + `정답 ${fz.correct}/${fz.total}`)];
