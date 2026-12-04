@@ -381,7 +381,7 @@
     if (state.runMk) return refreshMakeup();
     $('run-hide-none').parentElement.classList.remove('hidden');
     $('run-head').innerHTML = '<tr><th>학번</th><th>학적</th><th>상태</th><th>미응시 처리</th><th>진행</th><th>감독 기록</th><th></th></tr>';
-    const r = await rpc('admin_monitor', { p_round: state.round, p_class: state.cls });
+    const [r] = await Promise.all([rpc('admin_monitor', { p_round: state.round, p_class: state.cls }), loadAbsCats(state.round)]);
     if (!r) return;
     state.clockOffset = new Date(r.server_now).getTime() - Date.now();
     state.endAt = null;
@@ -428,6 +428,27 @@
   }
   // 학적 바로 바꾸기(수업 운영). 자퇴·위탁·전출·휴학 → 응시 대상 아님, 재학 → 대상, 기타 → 대상 여부를 물어봄
   const ENROLL = ['재학', '자퇴', '위탁', '전출', '휴학', '기타'];
+  // 결시 사유(학적처럼 고르기). 인정점 비율은 학업성적관리규정 확인 뒤에 넣는다
+  const ABS_CATS = ['인정결', '생리 인정결', '질병결', '미인정결', '기타결', '미분류'];
+  async function loadAbsCats(round) {
+    const { data } = await sb.from('absences').select('student_no,category,reason').eq('round_no', round);
+    state.absCat = Object.fromEntries((data || []).map((a) => [a.student_no, a]));
+  }
+  function absCatSelect(s, round, after) {
+    const cur = (state.absCat[s.student_no] || {}).category || '미분류';
+    const sel = el('select', { class: 'enroll' + (cur === '미분류' ? ' off' : ''), 'aria-label': `${s.student_no} 결시 사유`, title: (state.absCat[s.student_no] || {}).reason || null },
+      ABS_CATS.map((v) => el('option', { value: v, selected: v === cur ? true : null }, v)));
+    sel.addEventListener('focus', () => { state.pauseMonitor = true; });
+    sel.addEventListener('blur', () => { state.pauseMonitor = false; });
+    sel.addEventListener('change', async () => {
+      const { error } = await sb.rpc('admin_set_absent_category', { p_round: round, p_student_no: s.student_no, p_category: sel.value });
+      state.pauseMonitor = false;
+      if (error) { toast(errMsg(error)); after(); return; }
+      state.absCat[s.student_no] = Object.assign(state.absCat[s.student_no] || {}, { category: sel.value });
+      toast(`${s.student_no} 결시 사유: ${sel.value}`); after();
+    });
+    return sel;
+  }
   function enrollSelect(s, after) {
     const sel = el('select', { class: 'enroll' + (s.enrollment && s.enrollment !== '재학' ? ' off' : ''), 'aria-label': `${s.student_no} 학적`, title: s.note || null },
       ENROLL.map((v) => el('option', { value: v, selected: v === (s.enrollment || '재학') ? true : null }, v)));
@@ -755,6 +776,7 @@
     const [res, stats] = await Promise.all([rpc('admin_results', { p_round: state.round }), rpc('admin_item_stats', { p_round: state.round })]);
     if (seq !== state.resSeq) return;   // 더 나중에 시작한 새로 고침이 있으면 이 결과는 버림(빠르게 여러 번 바꿀 때 옛 값으로 덮지 않게)
     state.results = res ? res.students : [];
+    await loadAbsCats(state.round);
     state.stats = stats ? stats.items : [];
     await loadBasics();
     state.finalMap = {};
@@ -826,6 +848,7 @@
     if (k.in_progress.length) block.push(`아직 푸는 중: ${k.in_progress.join(', ')}`);
     if (k.no_record.length) block.push(`응시 기록도 미응시 처리도 없는 학생 ${k.no_record.length}명: ${k.no_record.join(', ')} — 미응시 체크하거나 응시하게 하세요.`);
     const etc = k.excluded.filter((x) => x.enrollment === '기타' && !x.note);
+    const unc = k.uncategorized || [];
     const list = (title, items, cls) => el('div', { class: 'notice ' + cls }, el('strong', {}, title), el('ul', { style: 'margin:6px 0 0;padding-left:18px' }, items.map((t) => el('li', {}, t))));
     const nodes = [];
     if (block.length) nodes.push(list('먼저 해결해야 할 것', block, 'bad'));
@@ -835,7 +858,10 @@
       `끝까지 미응시 → 기본점 ${base.base_score}점: ${k.base_applied.length}명${k.base_applied.length ? ' (' + k.base_applied.join(', ') + ')' : ''}`,
       `대상 아님(점수 없음): ${k.excluded.length}명${k.excluded.length ? ' (' + k.excluded.map((x) => `${x.student_no} ${x.enrollment}`).join(', ') + ')' : ''}`,
     ], 'good'));
-    if (etc.length) nodes.push(list('확인 권장', [`학적 '기타'인데 사유 메모가 없는 학생: ${etc.map((x) => x.student_no).join(', ')}`], 'warn'));
+    const warns = [];
+    if (unc.length) warns.push(`결시 사유가 '미분류'인 학생 ${unc.length}명: ${unc.join(', ')} — 미응시 칸에서 사유를 골라 주세요.`);
+    if (etc.length) warns.push(`학적 '기타'인데 사유 메모가 없는 학생: ${etc.map((x) => x.student_no).join(', ')}`);
+    if (warns.length) nodes.push(list('확인 권장', warns, 'warn'));
     nodes.push(el('p', { class: 'small muted', style: 'margin:0' }, '확정하면 이 반의 이 회차는 재응시·시간 조정·미응시 처리·회차 열기가 잠깁니다. 다른 반에는 영향이 없습니다. 꼭 고쳐야 하면 사유를 적고 해제할 수 있으며, 기록이 남습니다.'));
     modal(`${c}반 ${r}회 최종 마감(점수 확정)`, nodes, [
       { text: '취소' },
@@ -877,10 +903,10 @@
         el('h2', {}, `${title} 성적 확정표 · ${c}반`),
         el('div', { class: 'meta' }, `확정 일시 ${fmtTime(f.finalized_at)}   ·   확정 ${f.finalized_email || ''}   ·   응시 대상 ${act.length}명   ·   평균 ${avg}점`),
         el('table', {},
-          el('thead', {}, el('tr', {}, ['학번', '학적', '응시', '정답', '원점수', '미응시 처리', '최종 점수', '산출 근거'].map((h) => el('th', {}, h)))),
+          el('thead', {}, el('tr', {}, ['학번', '학적', '응시', '정답', '원점수', '결시 사유', '최종 점수', '산출 근거'].map((h) => el('th', {}, h)))),
           el('tbody', {}, list.map((x) => el('tr', {},
             el('td', {}, x.student_no), el('td', {}, x.enrollment || ''), el('td', {}, x.excluded ? '' : (x.taken ? '응시' : '미응시')),
-            el('td', {}, x.taken ? `${x.correct}/${x.total}` : ''), el('td', {}, x.raw_score ?? ''), el('td', {}, x.absent ? '예' : ''),
+            el('td', {}, x.taken ? `${x.correct}/${x.total}` : ''), el('td', {}, x.raw_score ?? ''), el('td', {}, x.absent ? (x.absent_category || '미분류') : ''),
             el('td', { class: 'fin' }, x.final_score ?? ''), el('td', {}, x.basis))))),
         el('div', { class: 'sign' }, el('span', {}, '담당 교사 ____________________ (인)'), el('span', {}, '확인 ____________________ (인)'))));
     });
@@ -1001,12 +1027,14 @@
     }
     if (isLocked(state.round, s.class_no || state.cls)) {
       const tip = '점수가 확정되어 바꿀 수 없습니다. 결과 → 회차별 상세에서 이 반 확정을 해제하면 바꿀 수 있습니다.';
-      return s.absent ? el('span', { class: 'badge warn', title: tip }, '미응시 🔒') : el('span', { class: 'sub', title: tip }, '— 🔒');
+      const cat = s.absent ? ((state.absCat || {})[s.student_no] || {}).category || '미분류' : '';
+      return s.absent ? el('span', { class: 'badge warn', title: tip }, `미응시 · ${cat} 🔒`) : el('span', { class: 'sub', title: tip }, '— 🔒');
     }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
     chk.addEventListener('change', () => setAbsent(s, chk.checked, after, undefined, chk));
-    return el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? `미응시 사유: ${s.absent_reason || '미응시'}\n지각 등으로 정규 시간에 응시할 학생이었다면 체크를 풀어 원점수로 인정하세요.` : '체크하면 미응시 처리(이후 응시하면 원점수의 90%)' },
-      chk, s.absent ? el('span', { class: 'badge warn', style: 'margin-left:4px' }, s.absent_auto ? '미응시(자동)' : '미응시') : '');
+    const lab = el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? '지각 등으로 정규 시간에 응시할 학생이었다면 체크를 풀어 원점수로 인정하세요.' : '체크하면 미응시 처리(이후 응시하면 원점수의 90%)' }, chk);
+    if (!s.absent) return lab;
+    return el('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap' }, lab, absCatSelect(s, state.round, after));
   }
   // 미응시 처리·해제: 점수가 어떻게 바뀌는지 보여 주고, 사유를 받아 기록(교사가 직접 판단)
   function setAbsent(s, on, after, round, chk) {
@@ -1017,16 +1045,19 @@
     let change;
     if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : `아직 응시 기록이 없습니다. 3차시에도 응시하지 않으면 확정할 때 기본점 ${rd.base_score}점이 들어갑니다.`;
     else change = raw != null ? `지금 ${mk(raw)}점 (원점수 ${raw}점의 90%) → 해제하면 ${raw}점 (원점수 그대로)` : '응시 기록이 없는 학생입니다. 해제하면 응시 기록도 미응시 처리도 없어 그 반을 확정할 수 없습니다. 응시하게 하거나 다시 체크하세요.';
-    const reason = el('input', { type: 'text', placeholder: on ? '예: 질병 결석, 체험학습' : '예: 지각 — 정규 시간 응시 대상이었음' });
+    const reason = el('input', { type: 'text', placeholder: on ? '메모(선택) 예: 12/2 감기, 진단서 제출' : '예: 지각 — 정규 시간 응시 대상이었음' });
+    const cat = el('select', {}, el('option', { value: '' }, '결시 사유를 고르세요'), ABS_CATS.map((v) => el('option', { value: v }, v)));
     modal(`${s.student_no} ${r}회 미응시 ${on ? '처리' : '해제'}`, [
       el('div', { class: 'notice ' + (on ? 'warn' : 'good') }, el('strong', {}, change)),
       on ? null : el('p', { class: 'small muted', style: 'margin:8px 0 0' }, '지각 등으로 원래 정규 시간에 응시할 학생이었다면 해제해서 원점수로 인정하세요. 3차시에 응시한 기록은 그대로 두고 점수만 원점수가 됩니다.'),
-      el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, '사유 (필수, 기록에 남음)'), reason),
+      on ? el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, '결시 사유 (필수)'), cat) : null,
+      el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, on ? '메모 (선택)' : '해제 사유 (필수, 기록에 남음)'), reason),
     ], [
       { text: '취소', onClick: () => { if (chk) chk.checked = !on; } },
       { text: on ? '미응시 처리' : '미응시 해제', cls: 'primary', onClick: async () => {
-        if (!reason.value.trim()) { toast('사유를 적어 주세요.'); return false; }
-        const { data, error } = await sb.rpc('admin_set_absent', { p_round: r, p_student_no: s.student_no, p_on: on, p_reason: reason.value.trim() });
+        if (on && !cat.value) { toast('결시 사유를 고르세요.'); return false; }
+        if (!on && !reason.value.trim()) { toast('해제 사유를 적어 주세요.'); return false; }
+        const { data, error } = await sb.rpc('admin_set_absent', { p_round: r, p_student_no: s.student_no, p_on: on, p_reason: reason.value.trim(), p_category: on ? cat.value : null });
         if (error) {
           if ((error.message || '').includes('ROUND_FINALIZED')) {
             modal('바꿀 수 없습니다', [el('p', {}, `${cls}반 ${r}회는 점수가 확정되어 미응시 처리를 바꿀 수 없습니다.`),
@@ -1049,7 +1080,7 @@
   $('btn-xlsx').addEventListener('click', () => {
     const rows = (state.results || []).map((s) => ({
       학번: s.student_no, 반: s.class_no, 상태: s.excluded ? '대상 아님' : ({ none: '미응시', ready: '입장', in_progress: '응시 중', submitted: '제출' })[s.status],
-      학적: s.enrollment || '', 미응시처리: s.absent ? '예' : '', 미응시사유: s.absent_reason || '',
+      학적: s.enrollment || '', 미응시처리: s.absent ? '예' : '', 결시사유: s.absent ? ((state.absCat || {})[s.student_no] || {}).category || '미분류' : '', 미응시메모: s.absent_reason || '',
       정답수: s.correct ?? '', 문항수: s.total ?? '', 원점수: s.score ?? '', 최종점수: s.final_score ?? '', 제출시각: s.submitted_at ? fmtTime(s.submitted_at) : '',
       제출방식: ({ manual: '직접 제출', timeout: '시간 끝', closed: '마감' })[s.submit_reason] || '',
       화면이탈: s.leaves, 이탈시간초: s.away_seconds, 차단시도: s.blocked, 다른기기접속: s.device_conflicts, 복귀직후답: s.answers_after_return,
