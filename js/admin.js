@@ -165,7 +165,7 @@
     openSessions = (data || []).filter((s) => s.is_open);
     openMakeups = (mk || []).filter((s) => s.is_open).map((s) => s.class_no);
     const isOpen = (r, c) => (state.runMk ? openMakeups.includes(c) : openSessions.some((s) => s.round_no === r && s.class_no === c));
-    selRow($('run-round'), [...state.rounds.map((r) => r.round_no), 'mk'], state.runMk ? 'mk' : state.round, (n) => (n === 'mk' ? '3차시(미응시자)' : `${n}회`),
+    selRow($('run-round'), [...state.rounds.map((r) => r.round_no), 'mk'], state.runMk ? 'mk' : state.round, (n) => (n === 'mk' ? '추가 응시' : `${n}회`),
       (n) => { if (n === 'mk') state.runMk = true; else { state.runMk = false; state.round = n; } initRun(); });
     const ordered = [...state.myClasses.filter((c) => c <= state.classCount).sort((a, b) => a - b), ...classList().filter((c) => !state.myClasses.includes(c))];
     selRow($('run-class'), ordered, state.cls, (c) => (state.myClasses.includes(c) ? `${c}반 ★` : `${c}반`), (c) => { state.cls = c; initRun(); },
@@ -236,11 +236,11 @@
     } else if (sess && sess.closed_at) {
       title.style.margin = '0';
       card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge' }, `끝남 · ${fmtTime(sess.closed_at)} 닫음`)),
-        el('div', { class: 'notice' }, `${state.cls}반 ${state.round}회는 끝났습니다. 학생 화면에서도 이 회차는 고를 수 없습니다. 빠진 학생은 위의 '3차시(미응시자)'에서 응시합니다.`),
+        el('div', { class: 'notice' }, `${state.cls}반 ${state.round}회는 끝났습니다. 학생 화면에서도 이 회차는 고를 수 없습니다. 빠진 학생은 위의 '추가 응시'에서 응시합니다.`),
         el('div', { class: 'row' }, el('span', { class: 'small muted' }, '기기 고장 등으로 이 반 전체가 다시 봐야 할 때만 씁니다. 이미 제출한 학생은 다시 열어도 들어올 수 없습니다.'),
           el('div', { class: 'spacer' }),
           el('button', { class: 'btn sm', type: 'button', onclick: async () => {
-            if (await confirmBox('다시 열기(비상)', `${state.cls}반 ${state.round}회를 다시 엽니다. 미응시자 시험은 '3차시(미응시자)'로 하세요. 정말 다시 열까요?`, '다시 열기', true)) openSession();
+            if (await confirmBox('다시 열기(비상)', `${state.cls}반 ${state.round}회를 다시 엽니다. 미응시자 시험은 '추가 응시'로 하세요. 정말 다시 열까요?`, '다시 열기', true)) openSession();
           } }, '다시 열기(비상)')));
     } else {
       card.append(title,
@@ -249,7 +249,7 @@
         el('button', { class: 'btn good lg block', type: 'button', onclick: openSession }, '회차 열기 (수업 시작)'));
     }
   }
-  // ---------- 3차시(미응시자) ----------
+  // ---------- 추가 응시 ----------
   async function refreshMakeup() {
     $('run-hide-none').parentElement.classList.add('hidden');
     $('run-head').innerHTML = '<tr><th>학번</th><th>회차</th><th>상태</th><th>진행</th><th>감독 기록</th><th></th></tr>';
@@ -284,7 +284,7 @@
       const first = i === 0 || todo[i - 1].student_no !== x.student_no;
       body.append(el('tr', { class: x.status === 'in_progress' && x.away ? 'alert' : '' },
         el('td', { class: 'sno' }, first ? x.student_no : '', first && x.locked ? el('span', { class: 'badge warn', style: 'margin-left:6px' }, '잠김') : null),
-        el('td', {}, badge('', `${x.round_no}회`, x.absent_reason || null)),
+        el('td', {}, badge('', `${x.round_no}회`, x.absent_reason || null), x.final_retake ? el('span', { class: 'tag t-rc' }, '3차') : (x.makeup && x.status !== 'none' ? el('span', { class: 'tag t-mk' }, '2차') : null)),
         el('td', {}, el('span', { class: 'badge ' + cls }, label)),
         el('td', {}, x.total ? [el('div', { style: 'font-weight:700;font-variant-numeric:tabular-nums' }, `${x.answered}/${x.total} 문항`),
           x.status === 'in_progress' ? el('div', { class: 'sub' }, `남은 시간 ${mmss(x.remaining)}`) : (x.status === 'submitted' && x.score != null ? el('div', { class: 'sub' }, `원점수 ${x.score}`) : null)] : ''),
@@ -300,43 +300,48 @@
   }
   function renderMakeupCard(sess, rows) {
     const card = $('session-card'); card.innerHTML = '';
-    const title = el('h3', { style: 'margin:0' }, `3차시(미응시자) · ${state.cls}반`);
+    const title = el('h3', { style: 'margin:0' }, `추가 응시 · ${state.cls}반`);
+    const stage = (f) => (f ? '3차 응시(최종 추가 응시)' : '2차 응시(추가 응시)');
     state.lastPin = sess && sess.is_open ? sess.pin : null;
     const todoStudents = (rows || []).filter((s) => (s.rounds || []).some((x) => x.status !== 'submitted' || x.makeup));
     if (sess && sess.is_open) {
-      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge good' }, '열림 · 이 반 미응시자만 입장 가능'),
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge ' + (sess.final ? 'warn' : 'good') }, `${stage(sess.final)} 열림`),
+        el('span', { class: 'small muted' }, sess.final ? '점수: 인정결 원점수 × 90%, 그 외 결시 사유 × 80% (기본점 보장)' : '점수: 원점수 × 90% (기본점 보장)'),
         el('div', { class: 'spacer' }), el('span', { class: 'small muted' }, `연 시각 ${fmtTime(sess.opened_at)}`)));
       const pinBlock = el('div', { class: 'sess-pin' }, el('div', { class: 'muted small' }, '입장 암호 (칠판에 적어 주세요)'), el('div', { class: 'pin-box' }, sess.pin));
       const guide = el('div', { class: 'small', style: 'line-height:1.7' },
-        el('div', {}, '학생은 회차에서 ', el('strong', {}, '3차시(미응시자)'), '를 고르고 입장합니다.'),
+        el('div', {}, '학생은 회차에서 ', el('strong', {}, '추가 응시'), '를 고르고 입장합니다.'),
         el('div', {}, '미응시 처리된 회차만 고를 수 있고, ', el('strong', {}, '학생마다 시작한 때부터 20분'), '입니다.'),
         el('div', {}, '두 회차를 고른 학생은 1회를 내면 ', el('strong', {}, '2회가 자동으로 이어서'), ' 시작합니다(각 20분).'));
       if (!sess.started_at) {
         card.append(el('div', { class: 'sess-grid' }, pinBlock, guide),
           el('button', { class: 'btn primary lg block', type: 'button', onclick: async () => {
-            if (!(await confirmBox('3차시 시작', '입장한 학생부터 문제가 나타납니다. 시간은 학생마다 시작한 때부터 흐르므로, 늦게 온 학생도 온전히 20분을 받습니다. 시작할까요?', '시작'))) return;
+            if (!(await confirmBox('추가 응시 시작', '입장한 학생부터 문제가 나타납니다. 시간은 학생마다 시작한 때부터 흐르므로, 늦게 온 학생도 온전히 20분을 받습니다. 시작할까요?', '시작'))) return;
             const r = await rpc('admin_makeup_start', { p_class: state.cls });
-            if (r && r.ok) { toast('3차시를 시작했습니다.'); refreshMonitor(); }
+            if (r && r.ok) { toast('추가 응시를 시작했습니다.'); refreshMonitor(); }
           } }, '시험 시작 (학생마다 20분)'));
       } else {
         card.append(el('div', { class: 'sess-grid' }, pinBlock, guide),
           el('div', { class: 'notice good' }, `진행 중 · ${new Date(sess.started_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 시작 · 학생별 남은 시간은 아래 감독 표에서 보세요.`));
       }
       card.append(el('div', { class: 'row' },
-        el('span', { class: 'small muted' }, '닫으면 푸는 중인 회차는 지금까지 고른 답으로 제출되고, 시작하지 않은 회차는 미응시로 남습니다. 3차시 점수는 닫을 때 공개됩니다.'),
+        el('span', { class: 'small muted' }, '닫으면 푸는 중인 회차는 지금까지 고른 답으로 제출되고, 시작하지 않은 회차는 미응시로 남습니다. 추가 응시 점수는 닫을 때 공개됩니다.'),
         el('div', { class: 'spacer' }),
         el('button', { class: 'btn danger solid', type: 'button', onclick: async () => {
-          if (!(await confirmBox('3차시를 닫을까요?', `${state.cls}반 3차시를 닫습니다. 푸는 중인 학생은 지금까지 고른 답으로 제출되고, 3차시 점수가 공개됩니다.`, '닫기', true))) return;
+          if (!(await confirmBox('추가 응시를 닫을까요?', `${state.cls}반 추가 응시를 닫습니다. 푸는 중인 학생은 지금까지 고른 답으로 제출되고, 추가 응시 점수가 공개됩니다.`, '닫기', true))) return;
           const r = await rpc('admin_makeup_close', { p_class: state.cls });
           if (r && r.ok) { toast(`닫았습니다. 자동 제출 ${r.auto_submitted}건`); initRun(); }
-        } }, '3차시 닫기 (수업 끝)')));
+        } }, '추가 응시 닫기 (수업 끝)')));
     } else {
       card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge' }, sess && sess.closed_at ? `닫힘 · ${fmtTime(sess.closed_at)}` : '아직 열지 않음')),
-        el('p', { class: 'small muted', style: 'margin:0' }, `1·2회에서 미응시 처리된 학생이 한 시간에 응시합니다. 입장 암호는 하나이고, 학생은 자기가 빠진 회차만 고를 수 있습니다. 지금 대상: ${todoStudents.length}명.`),
-        el('button', { class: 'btn good lg block', type: 'button', disabled: todoStudents.length ? null : true, onclick: async () => {
-          const r = await rpc('admin_makeup_open', { p_class: state.cls });
-          if (r && r.ok) { toast(`입장 암호 ${r.pin}`); initRun(); }
-        } }, todoStudents.length ? '3차시 열기 (수업 시작)' : '대상 학생이 없습니다'));
+        el('p', { class: 'small muted', style: 'margin:0' }, `미응시 처리된 학생이 한 시간에 응시합니다. 입장 암호는 하나이고, 학생은 자기가 빠진 수행평가만 고를 수 있습니다. 지금 대상: ${todoStudents.length}명.`),
+        el('div', { class: 'row', style: 'gap:10px' },
+          ...[false, true].map((fin) => el('button', { class: 'btn lg ' + (fin ? 'primary' : 'good'), type: 'button', style: 'flex:1', disabled: todoStudents.length ? null : true, onclick: async () => {
+            if (fin && !(await confirmBox('3차 응시(최종 추가 응시) 열기', '이번에 응시한 점수는 결시 사유가 인정결이면 원점수 × 90%, 그 외(병결·생리결·기타결·미인정결)는 원점수 × 80%로 계산됩니다(기본점 보장). 결시 사유를 꼭 확인하세요. 열까요?', '열기'))) return;
+            const r = await rpc('admin_makeup_open', { p_class: state.cls, p_final: fin });
+            if (r && r.ok) { toast(`${stage(fin)} 입장 암호 ${r.pin}`); initRun(); }
+          } }, el('div', {}, `${stage(fin)} 열기`), el('div', { class: 'small', style: 'font-weight:400;opacity:.85' }, fin ? '인정결 × 90% · 그 외 × 80%' : '원점수 × 90%')))),
+        ...(todoStudents.length ? [] : [el('div', { class: 'small muted' }, '대상 학생이 없습니다.')]));
     }
   }
 
@@ -429,7 +434,7 @@
   // 학적 바로 바꾸기(수업 운영). 자퇴·위탁·전출·휴학 → 응시 대상 아님, 재학 → 대상, 기타 → 대상 여부를 물어봄
   const ENROLL = ['재학', '자퇴', '위탁', '전출', '휴학', '기타'];
   // 결시 사유(학적처럼 고르기). 인정점 비율은 학업성적관리규정 확인 뒤에 넣는다
-  const ABS_CATS = ['인정결', '생리 인정결', '질병결', '미인정결', '기타결', '미분류'];
+  const ABS_CATS = ['인정결', '생리 인정결', '질병결', '미인정결', '기타결', '응시 거부', '미분류'];
   async function loadAbsCats(round) {
     const { data } = await sb.from('absences').select('student_no,category,reason').eq('round_no', round);
     state.absCat = Object.fromEntries((data || []).map((a) => [a.student_no, a]));
@@ -521,7 +526,7 @@
     $('join-short').textContent = short;
     $('join-url').textContent = short ? base : base.replace(/^https?:\/\//, '');
     $('join-url').style.fontSize = short ? '1.1rem' : '2rem';
-    $('join-pin').textContent = state.lastPin ? `${state.cls}반${state.runMk ? ' 3차시' : ''} 입장 암호  ${state.lastPin}` : '';
+    $('join-pin').textContent = state.lastPin ? `${state.cls}반${state.runMk ? ' 추가 응시' : ''} 입장 암호  ${state.lastPin}` : '';
     $('join').classList.remove('hidden');
     try { await document.documentElement.requestFullscreen(); } catch (e) {}
   }
@@ -628,7 +633,7 @@
         const f = isLocked(r, st.class_no) ? fm[st.student_no] : null;
         let score = null, kind = '';
         if (st.excluded) kind = 'ex';
-        else if (f) { score = f.final_score == null ? null : Number(f.final_score); kind = f.basis.startsWith('끝까지') ? 'base' : f.basis.startsWith('인정점') ? 'rc' : f.absent ? 'mk' : ''; }
+        else if (f) { score = f.final_score == null ? null : Number(f.final_score); kind = f.basis.startsWith('끝까지') ? 'base' : f.basis.startsWith('인정점') || f.basis.startsWith('미수행') ? 'rc' : f.absent ? 'mk' : ''; }
         else if (st.final_score != null) { score = st.final_score; kind = st.absent ? 'mk' : ''; }
         else if (st.absent && !st.excluded && st.status !== 'submitted' && state.ovRecog && state.ovRecog[r] && state.ovRecog[r][st.student_no] && state.ovRecog[r][st.student_no].point != null) { score = Number(state.ovRecog[r][st.student_no].point); kind = 'rcp'; }
         else kind = st.absent ? 'none' : (st.status === 'in_progress' ? 'ing' : 'none');
@@ -809,7 +814,7 @@
       card.className = 'card stack' + (n === all.length ? ' final-on' : '');
       card.append(el('div', { class: 'row' },
         el('div', {}, el('h3', { style: 'margin:0' }, `${r}회 반별 최종 마감 · 확정 ${n}/${all.length}반`),
-          el('div', { class: 'small muted' }, '반마다 1·2차시와 3차시가 끝나면 그 반을 확정하세요. 다른 반 시험이 진행 중이어도 확정할 수 있습니다.')),
+          el('div', { class: 'small muted' }, '반마다 정규 응시와 추가 응시가 끝나면 그 반을 확정하세요. 다른 반 시험이 진행 중이어도 확정할 수 있습니다.')),
         el('div', { class: 'spacer' }),
         n ? el('button', { class: 'btn', type: 'button', onclick: () => printFinal(all.filter((c) => isLocked(r, c))) }, `확정된 ${n}개 반 확정표 인쇄`) : null));
       card.append(el('div', { class: 'fin-grid' }, all.map((c) => {
@@ -836,7 +841,7 @@
       card.className = 'card stack';
       card.append(el('div', { class: 'row' },
         el('div', {}, el('h3', { style: 'margin:0' }, `${c}반 ${r}회 최종 마감`),
-          el('div', { class: 'small muted' }, '이 반의 1·2차시와 3차시가 끝나면 마감해 점수를 확정하세요. 끝까지 응시하지 않은 미응시 학생은 인정점(규정 제15조)이 들어갑니다.')),
+          el('div', { class: 'small muted' }, '이 반의 정규 응시와 추가 응시가 끝나면 마감해 점수를 확정하세요. 끝까지 응시하지 않은 미응시 학생은 인정점(규정 제15조)이 들어갑니다.')),
         el('div', { class: 'spacer' }),
         el('button', { class: 'btn primary', type: 'button', onclick: () => finalizeFlow(c) }, '최종 마감(점수 확정)…')));
     }
@@ -847,8 +852,9 @@
     if (!k) return;
     const block = [];
     if (k.session_open) block.push(`${c}반 ${r}회가 아직 열려 있습니다 — 수업 운영에서 닫으세요.`);
-    if (k.makeup_open) block.push(`${c}반 3차시가 열려 있고, ${r}회를 아직 볼 학생이 있습니다 — 3차시를 닫은 뒤 확정하세요.`);
+    if (k.makeup_open) block.push(`${c}반 추가 응시가 열려 있고, ${r}회를 아직 볼 학생이 있습니다 — 추가 응시를 닫은 뒤 확정하세요.`);
     if (k.in_progress.length) block.push(`아직 푸는 중: ${k.in_progress.join(', ')}`);
+    if ((k.retake_uncategorized || []).length) block.push(`3차 응시를 봤는데 결시 사유가 '미분류'인 학생: ${k.retake_uncategorized.join(', ')} — 사유에 따라 90%/80%가 달라지니 결시 사유를 고르세요.`);
     if ((k.recog_missing || []).length) block.push(`인정점을 계산할 수 없는 학생(결시 사유 '미분류'): ${k.recog_missing.join(', ')} — 아래 인정점 표에서 결시 사유를 고르세요.`);
     if (k.no_record.length) block.push(`응시 기록도 미응시 처리도 없는 학생 ${k.no_record.length}명: ${k.no_record.join(', ')} — 미응시 체크하거나 응시하게 하세요.`);
     const etc = k.excluded.filter((x) => x.enrollment === '기타' && !x.note);
@@ -858,7 +864,7 @@
     if (block.length) nodes.push(list('먼저 해결해야 할 것', block, 'bad'));
     nodes.push(list('확정하면 이렇게 저장됩니다', [
       `응시: ${k.normal}명 (원점수 그대로)`,
-      `미응시 후 응시: ${k.makeup_taken}명 (원점수의 90%, 소수 둘째 자리까지)`,
+      `추가 응시: ${k.makeup_taken}명 (2차 응시 원점수 × 90%${k.final_taken ? `, 3차 응시 ${k.final_taken}명은 인정결 × 90%·그 외 × 80%` : ''}, 기본점 보장)`,
       `끝까지 미응시 → 인정점(규정 제15조): ${k.base_applied.length}명${k.base_applied.length ? ' (' + k.base_applied.map((g) => `${g.student_no} ${g.point == null ? '사유 필요' : nfmt(g.point) + '점'}`).join(', ') + ')' : ''}`,
       `대상 아님(점수 없음): ${k.excluded.length}명${k.excluded.length ? ' (' + k.excluded.map((x) => `${x.student_no} ${x.enrollment}`).join(', ') + ')' : ''}`,
     ], 'good'));
@@ -931,16 +937,16 @@
   }
   const rankTag = (rank) => el('span', { class: 'tag t-rc', title: RANK_TEXT[rank] || '' }, `${rank}순위`);
   // 규정 제15조 1.가: 결시 사유 → 인정점 규칙
-  const RULE_TEXT = { '100': '기준점 × 100%', '80': '기준점 × 80%', low: '학년 최하점 − 1점' };
+  const RULE_TEXT = { '90': '기준점 × 90% (인정결, 교과협의회)', '100': '기준점 × 100%', '80': '기준점 × 80%', low: '학년 최하점 − 1점', refuse: '미참여 점수 60점 (응시 거부)' };
   const ruleLabel = (g) => (g.override ? `기준점 × ${nfmt(g.ratio)}% (교사 지정)` : g.rule ? RULE_TEXT[g.rule] : '결시 사유를 고르면 정해짐');
-  const formula = (g) => (g.point == null ? '' : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(g.point)}` : `최하점 ${nfmt(g.low)} − 1 = ${nfmt(g.point)}`);
+  const formula = (g) => (g.point == null ? '' : g.rule === 'refuse' && !g.override ? '미참여 점수' : g.override || g.rule !== 'low' ? `${nfmt(g.base)} × ${nfmt(g.ratio)}% = ${nfmt(g.point)}` : `최하점 ${nfmt(g.low)} − 1 = ${nfmt(g.point)}`);
   // 결과 표 점수 칸(확정 전): 규정대로 계산한 인정점과 순위
   function recogCell(s) {
     const g = (state.recog || {})[s.student_no];
     if (!g) return el('span', { class: 'sub' }, '—');
     if (g.point == null) return [el('span', { class: 'badge warn' }, '결시 사유 필요'), el('div', { class: 'sub' }, '인정점 ', rankTag(g.rank), ` 기준점 ${nfmt(g.base)}`)];
     return [el('button', { class: 'linkish score makeup', type: 'button', title: '눌러서 근거 보기', onclick: () => recogModal(s.student_no) }, nfmt(g.point)),
-      el('div', { class: 'sub' }, '인정점 ', g.override || g.rule !== 'low' ? rankTag(g.rank) : el('span', { class: 'tag t-rc' }, '미인정'), ` ${formula(g)}`)];
+      el('div', { class: 'sub' }, '인정점 ', g.override || (g.rule !== 'low' && g.rule !== 'refuse') ? rankTag(g.rank) : el('span', { class: 'tag t-rc' }, g.rule === 'refuse' ? '응시 거부' : '미인정'), ` ${formula(g)}`)];
   }
   function recogModal(sno) {
     const g = (state.recog || {})[sno];
@@ -963,7 +969,7 @@
         el('div', { style: 'margin-top:4px' }, `결시 사유 ${g.category} → ${ruleLabel(g)}`),
         el('div', { style: 'margin-top:4px;font-size:1.15rem' }, el('strong', {}, g.point == null ? '인정점: 결시 사유를 먼저 고르세요' : `인정점 ${nfmt(g.point)}점`), g.point == null ? null : ` (${formula(g)})`),
         g.rank === 3 ? el('div', { class: 'small', style: 'margin-top:4px' }, '직전 학기 점수를 올리면 2순위로 바뀝니다(아래 "직전 학기 점수 올리기").') : null),
-      el('div', { class: 'small muted', style: 'margin-top:10px' }, '규정: 인정결 100% · 생리 인정결·질병결(증빙)·기타결(가족 봉양·간병 등) 80% · 미인정결 학년 최하점 − 1점'),
+      el('div', { class: 'small muted', style: 'margin-top:10px' }, '기준: 인정결 90%(교과협의회, 규정 제14조 1.아.나) · 생리 인정결·질병결·기타결 80%(규정 제15조) · 미인정결 학년 최하점 − 1점 · 응시 거부 60점(평가계획서 Ⅱ-3-라)'),
       el('div', { class: 'field', style: 'margin-top:12px' },
         el('label', { style: 'font-weight:400' }, over, ' 예외: 학업성적관리위원회 결정 등으로 비율을 직접 지정'),
         el('div', { class: 'row', style: 'gap:10px' }, ratio, '%', out)),
@@ -997,8 +1003,8 @@
           return el('tr', {},
             el('td', { class: 'sno' }, g.student_no),
             el('td', {}, locked ? (g.category || '미분류') : absCatSelect({ student_no: g.student_no }, state.round, initResults)),
-            ...(g.rule === 'low' && !g.override
-              ? [el('td', { class: 'muted' }, '—'), el('td', { class: 'num muted' }, '—'), el('td', { class: 'small' }, `미인정결은 기준점을 쓰지 않음 · 학년 최하점 ${nfmt(g.low)}`)]
+            ...((g.rule === 'low' || g.rule === 'refuse') && !g.override
+              ? [el('td', { class: 'muted' }, '—'), el('td', { class: 'num muted' }, '—'), el('td', { class: 'small' }, g.rule === 'refuse' ? '출석했으나 응시 거부 · 평가계획서 Ⅱ-3-라' : `미인정결은 기준점을 쓰지 않음 · 학년 최하점 ${nfmt(g.low)}`)]
               : [el('td', {}, rankTag(g.rank)), el('td', { class: 'num' }, nfmt(g.base)), el('td', { class: 'small' }, g.detail)]),
             el('td', { class: 'small' }, g.point == null ? el('span', { class: 'badge warn' }, '결시 사유 필요') : ruleLabel(g)),
             el('td', { class: 'num', style: 'font-weight:800;font-size:1.05rem' }, g.point == null ? '' : nfmt(g.point)),
@@ -1121,7 +1127,7 @@
     card.append(
       el('div', { class: 'row' },
         el('div', {}, el('h3', { style: 'margin:0' }, '오답 공개'),
-          el('div', { class: 'small muted' }, on ? '공개 중: 학생이 내 20문항·내 답·정답을 볼 수 있습니다.' : '비공개: 3차시(미응시자 시험)가 모두 끝난 뒤 한 번 공개하세요. 점수는 반별로 회차를 닫을 때 이미 공개됩니다.')),
+          el('div', { class: 'small muted' }, on ? '공개 중: 학생이 내 20문항·내 답·정답을 볼 수 있습니다.' : '비공개: 추가 응시가 모두 끝난 뒤 한 번 공개하세요. 점수는 반별로 회차를 닫을 때 이미 공개됩니다.')),
         el('div', { class: 'spacer' }),
         el('button', { class: 'btn ' + (on ? '' : 'primary'), type: 'button', onclick: async () => {
           if (!on) {
@@ -1207,7 +1213,7 @@
       else if (fz && fz.final_score != null) scoreCell = [el('div', { class: 'score' + (fz.absent && fz.final_score !== fz.raw_score ? ' makeup' : '') }, fz.final_score),
         el('div', { class: 'sub' }, (fz.absent ? `원점수 ${fz.raw_score} · ` : '') + `정답 ${fz.correct}/${fz.total}`)];
       else if (s.final_score != null) scoreCell = [el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, s.final_score),
-        el('div', { class: 'sub' }, (s.absent ? `원점수 ${s.score} · ` : '') + `정답 ${s.correct}/${s.total}`)];
+        el('div', { class: 'sub' }, (s.absent ? `${s.final_retake ? '3차 응시' : '2차 응시'} · 원점수 ${s.score} · ` : '') + `정답 ${s.correct}/${s.total}`)];
       else if (!s.excluded && s.absent) scoreCell = recogCell(s);
       else scoreCell = el('span', { class: 'sub' }, '—');
       const acts = el('div', { class: 'acts' });
@@ -1247,13 +1253,13 @@
     const raw = s.status === 'submitted' ? s.score : null;
     const mk = (v) => Math.max(rd.base_score, Math.round(v * 90) / 100);
     let change;
-    if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : '아직 응시 기록이 없습니다. 3차시에도 응시하지 않으면 확정할 때 인정점(규정 제15조: 순위별 기준점 × 결시 사유 비율)이 들어갑니다.';
+    if (on) change = raw != null ? `지금 ${raw}점 → 미응시 처리하면 ${mk(raw)}점 (원점수의 90%)` : '아직 응시 기록이 없습니다. 추가 응시에도 응시하지 않으면 확정할 때 인정점(규정 제15조: 순위별 기준점 × 결시 사유 비율)이 들어갑니다.';
     else change = raw != null ? `지금 ${mk(raw)}점 (원점수 ${raw}점의 90%) → 해제하면 ${raw}점 (원점수 그대로)` : '응시 기록이 없는 학생입니다. 해제하면 응시 기록도 미응시 처리도 없어 그 반을 확정할 수 없습니다. 응시하게 하거나 다시 체크하세요.';
     const reason = el('input', { type: 'text', placeholder: on ? '메모(선택) 예: 12/2 감기, 진단서 제출' : '예: 지각 — 정규 시간 응시 대상이었음' });
     const cat = el('select', {}, el('option', { value: '' }, '결시 사유를 고르세요'), ABS_CATS.map((v) => el('option', { value: v }, v)));
     modal(`${s.student_no} ${r}회 미응시 ${on ? '처리' : '해제'}`, [
       el('div', { class: 'notice ' + (on ? 'warn' : 'good') }, el('strong', {}, change)),
-      on ? null : el('p', { class: 'small muted', style: 'margin:8px 0 0' }, '지각 등으로 원래 정규 시간에 응시할 학생이었다면 해제해서 원점수로 인정하세요. 3차시에 응시한 기록은 그대로 두고 점수만 원점수가 됩니다.'),
+      on ? null : el('p', { class: 'small muted', style: 'margin:8px 0 0' }, '지각 등으로 원래 정규 시간에 응시할 학생이었다면 해제해서 원점수로 인정하세요. 추가 응시에 응시한 기록은 그대로 두고 점수만 원점수가 됩니다.'),
       on ? el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, '결시 사유 (필수)'), cat) : null,
       el('div', { class: 'field', style: 'margin-top:12px' }, el('label', {}, on ? '메모 (선택)' : '해제 사유 (필수, 기록에 남음)'), reason),
     ], [

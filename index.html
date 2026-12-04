@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 응시</title>
-<link rel="stylesheet" href="css/style.css?v=20261204g">
+<link rel="stylesheet" href="css/style.css?v=20261204h">
 <style>
   body.exam { overflow: hidden; user-select: none; -webkit-user-select: none; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.05rem; }
@@ -130,7 +130,7 @@
         <div class="tabs" id="round-pick">
           <button type="button" class="on" data-round="1">1회</button>
           <button type="button" data-round="2">2회</button>
-          <button type="button" data-round="mk">3차시(미응시)</button>
+          <button type="button" data-round="mk">추가 응시</button>
         </div>
         <div id="round-note" class="small muted hidden" style="margin-top:6px"></div>
       </div>
@@ -151,7 +151,7 @@
     </form>
 
     <div id="mk-pick" class="stack hidden">
-      <div><h2 style="margin:0">3차시 응시 회차 고르기</h2><p class="small muted" style="margin:4px 0 0" id="mk-sno"></p></div>
+      <div><h2 style="margin:0">추가 응시 회차 고르기</h2><p class="small muted" style="margin:4px 0 0" id="mk-sno"></p></div>
       <p style="margin:0">미응시 처리된 회차만 나옵니다. 두 회차를 고르면 1회를 제출한 뒤 <strong>2회가 자동으로 이어서</strong> 시작합니다. 각 회차는 <strong>20문항 · 20분</strong>입니다.</p>
       <div id="mk-list" class="stack"></div>
       <div id="mk-msg" class="notice bad hidden" role="alert"></div>
@@ -267,8 +267,8 @@
 
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 
-<script src="config.js?v=20261204g"></script>
+<script src="config.js?v=20261204h"></script>
 <script src="vendor/supabase.js"></script>
-<script src="js/student.js?v=20261204g"></script>
+<script src="js/student.js?v=20261204h"></script>
 </body>
 </html>

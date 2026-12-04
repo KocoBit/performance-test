@@ -19,8 +19,8 @@
     NO_QUESTIONS: '문항이 준비되지 않았습니다. 교사에게 알려 주세요.',
     SESSION: '응시 정보가 만료되었습니다. 다시 입장해 주세요.',
     BAD_INPUT: '입력이 올바르지 않습니다.',
-    NO_MAKEUP: '미응시 처리된 회차가 없습니다. 3차시 응시 대상이 아니면 교사에게 문의하세요.',
-    ROUND_CLOSED: '우리 반은 이 회차가 끝났습니다. 빠진 학생은 \'3차시(미응시)\'를 고르세요.',
+    NO_MAKEUP: '미응시 처리된 회차가 없습니다. 추가 응시 대상이 아니면 교사에게 문의하세요.',
+    ROUND_CLOSED: '우리 반은 이 회차가 끝났습니다. 빠진 학생은 \'추가 응시\'를 고르세요.',
   };
   const errText = (r) => {
     let t = ERRORS[r && r.error] || '연결에 문제가 있습니다. 잠시 뒤 다시 시도하세요.';
@@ -91,12 +91,12 @@
   async function checkRounds() {
     const sno = $('in-sno').value;
     const btns = [...document.querySelectorAll('#round-pick button')];
-    if (sno.length !== 5) { roundState = null; btns.forEach((b) => { b.disabled = false; b.textContent = b.dataset.round === 'mk' ? '3차시(미응시)' : `${b.dataset.round}회`; }); $('round-note').classList.add('hidden'); return; }
+    if (sno.length !== 5) { roundState = null; btns.forEach((b) => { b.disabled = false; b.textContent = b.dataset.round === 'mk' ? '추가 응시' : `${b.dataset.round}회`; }); $('round-note').classList.add('hidden'); return; }
     const r = await rpc('student_round_state', { p_student_no: sno });
     if (!r || !r.ok || sno !== $('in-sno').value) return;
     roundState = r;
     btns.forEach((b) => {
-      if (b.dataset.round === 'mk') { b.disabled = false; b.textContent = r.makeup ? '3차시(미응시) · 열림' : '3차시(미응시)'; return; }
+      if (b.dataset.round === 'mk') { b.disabled = false; b.textContent = r.makeup ? '추가 응시 · 열림' : '추가 응시'; return; }
       const st = (r.rounds || {})[b.dataset.round];
       b.disabled = st === 'closed';
       b.textContent = `${b.dataset.round}회` + (st === 'closed' ? ' · 끝남' : st === 'open' ? ' · 열림' : '');
@@ -105,7 +105,7 @@
     if (cur && cur.disabled) pickRound(btns.find((b) => !b.disabled && (b.dataset.round === 'mk' ? r.makeup : r.rounds[b.dataset.round] === 'open')) || btns.find((b) => b.dataset.round === 'mk'));
     else if (r.makeup && !Object.values(r.rounds || {}).includes('open')) pickRound(btns.find((b) => b.dataset.round === 'mk'));
     const closed = Object.entries(r.rounds || {}).filter(([, v]) => v === 'closed').map(([k]) => `${k}회`);
-    $('round-note').textContent = closed.length ? `우리 반은 ${closed.join('·')}가 끝났습니다. 빠진 학생은 '3차시(미응시)'를 고르세요.` : '';
+    $('round-note').textContent = closed.length ? `우리 반은 ${closed.join('·')}가 끝났습니다. 빠진 학생은 '추가 응시'를 고르세요.` : '';
     $('round-note').classList.toggle('hidden', !closed.length);
   }
   $('in-sno').addEventListener('input', () => checkRounds());
@@ -137,7 +137,7 @@
     else showGuide();
   });
 
-  // ---------- 3차시(미응시자): 빠진 회차 고르기 → 차례로 ----------
+  // ---------- 추가 응시: 빠진 회차 고르기 → 차례로 ----------
   let mkCred = null;
   async function makeupEnter() {
     mkCred = { sno: $('in-sno').value, code: $('in-code').value, pin: $('in-pin').value };
@@ -173,7 +173,7 @@
     closePick(); $('in-code').value = ''; $('in-pin').value = '';
     if (session.status === 'in_progress') startExam(true); else showGuide();
   });
-  // 다음 회차로(3차시에 두 회차를 고른 학생): 전체 화면은 그대로 두고 잠깐 안내 뒤 시작
+  // 다음 회차로(추가 응시에 두 회차를 고른 학생): 전체 화면은 그대로 두고 잠깐 안내 뒤 시작
   function goNextRound() {
     const rest = session.next || [];
     const nx = rest[0];
@@ -199,7 +199,7 @@
     $('g-sno').textContent = session.sno;
     // 첫 줄은 아래에서 통째로 다시 쓴다(안내 화면을 같은 화면에서 여러 번 띄워도 오류 없게)
     $('g-rule1').innerHTML = session.makeup
-      ? `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. 3차시는 <strong>내가 시작한 때부터</strong> 시간이 흐릅니다.` + ((session.next || []).length ? ` 제출하면 <strong>${session.next[0].title}</strong>가 자동으로 이어서 시작됩니다.` : '')
+      ? `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. 추가 응시는 <strong>내가 시작한 때부터</strong> 시간이 흐릅니다.` + ((session.next || []).length ? ` 제출하면 <strong>${session.next[0].title}</strong>가 자동으로 이어서 시작됩니다.` : '')
       : `<strong>${session.count}</strong>문항, 제한 시간 <strong>${session.minutes}</strong>분입니다. <strong>교사가 시험을 시작하면 반 전체가 동시에</strong> 시작하고 동시에 끝납니다.`;
     showMsg($('guide-msg'), '');
     $('wait-box').classList.add('hidden'); $('late-box').classList.add('hidden');
@@ -624,7 +624,7 @@
       : reason === 'timeout'
         ? '시간이 끝나 그때까지 고른 답으로 제출되었습니다. 점수는 마감 뒤 \'결과 확인\'에서 볼 수 있습니다.'
         : '답안이 제출되었습니다. 점수는 시험이 마감된 뒤 \'결과 확인\'에서 볼 수 있습니다.';
-    if (mk) $('done-msg').textContent += ' (3차시 점수는 3차시가 끝난 뒤 공개됩니다.)';
+    if (mk) $('done-msg').textContent += ' (추가 응시 점수는 추가 응시가 끝난 뒤 공개됩니다.)';
     $('btn-home').classList.remove('hidden');
     show('scr-done');
     let n = 10; $('done-count').textContent = n;
@@ -663,7 +663,7 @@
         const d = el('div', 'muted', x.base ? '미응시 · 기본점' : `맞힌 문항 ${x.correct} / ${x.total}`);
         row.append(s, d); card.appendChild(row);
         if (x.base) card.appendChild(el('p', 'small muted', '이 회차에 끝까지 응시하지 않아 기본점이 적용되었습니다(교과협의회 결정).'));
-        if (x.makeup && x.raw_score != null) card.appendChild(el('p', 'small muted', `미응시 후 응시: 원점수 ${x.raw_score}점의 90%입니다 (소수 둘째 자리까지).`));
+        if (x.makeup && x.raw_score != null) card.appendChild(el('p', 'small muted', `미응시 후 응시: 추가 응시 점수입니다 (원점수 ${x.raw_score}점에 교과협의 비율 적용, 소수 둘째 자리까지).`));
         if (!x.review && !x.base) card.appendChild(el('p', 'small muted', '문항별 정답은 모든 응시가 끝난 뒤 공개됩니다.'));
         if (x.finalized) card.appendChild(el('span', 'badge good', '점수 확정'));
       }
