@@ -26,6 +26,8 @@
   }
   const ERR = {
     NOT_ADMIN: '관리자 권한이 없습니다.', HAS_ATTEMPTS: '이미 응시 기록이 있는 회차는 문항을 바꿀 수 없습니다. 먼저 결과 화면에서 응시 기록을 삭제하세요.',
+    ROUND_FINALIZED: '점수가 확정된 회차라 바꿀 수 없습니다. 바꾸려면 결과 화면에서 확정을 해제하세요.',
+    FINAL_BLOCKED: '확정할 수 없는 상태입니다. 점검 목록의 빨간 항목을 먼저 해결하세요.', ALREADY_FINALIZED: '이미 확정된 회차입니다.',
     REASON_REQUIRED: '사유를 적어 주세요.', NOT_STARTABLE: '이미 시작했거나 열려 있지 않은 회차입니다.', ALREADY_SUBMITTED: '직접 제출한 학생은 시간을 되돌릴 수 없습니다. 재응시를 허용하세요.',
   };
   async function rpc(name, args) {
@@ -122,6 +124,16 @@
     state.rounds = rounds || [];
     const { data: maxc } = await sb.from('students').select('class_no').order('class_no', { ascending: false }).limit(1);
     state.classCount = (maxc && maxc[0] && maxc[0].class_no) || CLASSES_FALLBACK;
+    const { data: fin } = await sb.from('round_finals').select('*');
+    state.finals = Object.fromEntries((fin || []).map((f) => [f.round_no, f]));
+  }
+  const isLocked = (r) => !!(state.finals || {})[r === undefined ? state.round : r];
+  const errMsg = (error) => { const code = Object.keys(ERR).find((k) => ((error && error.message) || '').includes(k)); return code ? ERR[code] : '저장하지 못했습니다.'; };
+  // 대상 아님이 되면 미응시 기록 정리(점수가 확정된 회차는 그대로 둠)
+  async function clearAbsences(sno) {
+    const open = state.rounds.map((r) => r.round_no).filter((r) => !isLocked(r));
+    if (!open.length) return;
+    await sb.from('absences').delete().eq('student_no', sno).in('round_no', open);
   }
   const roundTitle = (n) => (state.rounds.find((r) => r.round_no === n) || {}).title || `${n}회`;
   const classList = () => Array.from({ length: state.classCount }, (_, i) => i + 1);
@@ -213,6 +225,11 @@
           el('span', { class: 'small muted' }, '닫으면 푸는 중인 답안이 자동 제출되고, 이 반 학생에게 점수가 공개됩니다. 응시하지 않은 학생은 미응시로 자동 처리됩니다.'),
           el('div', { class: 'spacer' }),
           el('button', { class: 'btn danger solid', type: 'button', onclick: closeSession }, '회차 닫기 (수업 끝)')));
+    } else if (isLocked()) {
+      title.style.margin = '0';
+      const f = state.finals[state.round];
+      card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge good' }, `점수 확정 · ${fmtTime(f.finalized_at)}`)),
+        el('div', { class: 'notice' }, `${state.round}회는 점수가 확정되어 회차를 열거나 재응시·시간 조정·미응시 처리를 할 수 없습니다. 바꿔야 하면 결과 화면에서 확정을 해제하세요.`));
     } else if (sess && sess.closed_at) {
       title.style.margin = '0';
       card.append(el('div', { class: 'row' }, title, el('span', { class: 'badge' }, `끝남 · ${fmtTime(sess.closed_at)} 닫음`)),
@@ -424,7 +441,7 @@
       }
       const { data, error } = await sb.from('students').update(patch).eq('student_no', s.student_no).select('excluded').single();
       if (error) { toast('저장하지 못했습니다.'); done(); return; }
-      if (data.excluded) await sb.from('absences').delete().eq('student_no', s.student_no);
+      if (data.excluded) await clearAbsences(s.student_no);
       const upd = Object.assign({ enrollment: v, excluded: data.excluded }, patch.note ? { note: patch.note } : {}, data.excluded ? { absent: false } : {});
       [s, (state.results || []).find((x) => x.student_no === s.student_no)].forEach((o) => o && Object.assign(o, upd));
       toast(`${s.student_no} 학적 ${v}` + (data.excluded ? ' · 응시 대상 아님' : ' · 응시 대상'));
@@ -436,6 +453,11 @@
 
   function actionButtons(s) {
     const box = el('div', { class: 'acts' });
+    if (isLocked(s.round_no || state.round)) {
+      box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showCode(s.student_no) }, '코드'));
+      if (s.attempt_id) box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showDetail(s.attempt_id, s.student_no) }, '상세'));
+      return box;
+    }
     box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showCode(s.student_no) }, '코드'));
     if (s.attempt_id) box.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showDetail(s.attempt_id, s.student_no) }, '상세'));
     if (s.status === 'in_progress' || (s.status === 'submitted' && s.submit_reason !== 'manual')) {
@@ -561,6 +583,12 @@
     state.results = res ? res.students : [];
     state.stats = stats ? stats.items : [];
     await loadBasics();
+    state.finalMap = {};
+    if (isLocked()) {
+      const { data: fs } = await sb.from('final_scores').select('*').eq('round_no', state.round);
+      state.finalMap = Object.fromEntries((fs || []).map((f) => [f.student_no, f]));
+    }
+    renderFinalCard();
     renderReviewCard();
     renderResults();
     renderStats();
@@ -571,6 +599,98 @@
       (c) => { state.resCls = c; renderResClass(); renderResults(); });
   }
   $('res-search').addEventListener('input', () => renderResults());
+  // ---------- 최종 마감(점수 확정) ----------
+  function renderFinalCard() {
+    const card = $('final-card'); card.innerHTML = '';
+    const f = (state.finals || {})[state.round];
+    if (f) {
+      card.className = 'card stack final-on';
+      card.append(el('div', { class: 'row' },
+        el('div', {}, el('h3', { style: 'margin:0' }, `${state.round}회 점수 확정됨`),
+          el('div', { class: 'small muted' }, `${fmtTime(f.finalized_at)} · ${f.finalized_email || ''} · 이 회차의 점수는 더 바뀌지 않습니다(재응시·시간 조정·미응시 처리·회차 열기 잠김).`)),
+        el('div', { class: 'spacer' }),
+        el('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
+          el('button', { class: 'btn', type: 'button', onclick: unfinalize }, '확정 해제'),
+          el('button', { class: 'btn primary', type: 'button', onclick: () => printFinal() }, '성적 확정표 인쇄'))));
+    } else {
+      card.className = 'card stack';
+      card.append(el('div', { class: 'row' },
+        el('div', {}, el('h3', { style: 'margin:0' }, `${state.round}회 최종 마감`),
+          el('div', { class: 'small muted' }, '1·2차시와 3차시가 모두 끝나면 마감해 점수를 확정하세요. 끝까지 응시하지 않은 미응시 학생은 기본점이 들어갑니다.')),
+        el('div', { class: 'spacer' }),
+        el('button', { class: 'btn primary', type: 'button', onclick: finalizeFlow }, '최종 마감(점수 확정)…')));
+    }
+  }
+  async function finalizeFlow() {
+    const c = await rpc('admin_finalize_check', { p_round: state.round });
+    if (!c) return;
+    const base = state.rounds.find((r) => r.round_no === state.round) || { base_score: 60 };
+    const block = [];
+    if (c.open_sessions.length) block.push(`열려 있는 ${state.round}회: ${c.open_sessions.map((x) => x + '반').join(', ')} — 수업 운영에서 닫으세요.`);
+    if (c.open_makeups.length) block.push(`열려 있는 3차시: ${c.open_makeups.map((x) => x + '반').join(', ')} — 수업 운영에서 닫으세요.`);
+    if (c.in_progress.length) block.push(`아직 푸는 중: ${c.in_progress.join(', ')}`);
+    if (c.no_record.length) block.push(`응시 기록도 미응시 처리도 없는 학생 ${c.no_record.length}명: ${c.no_record.map((x) => x.student_no).join(', ')} — 결과 화면에서 미응시 체크하거나 응시하게 하세요.`);
+    const etc = c.excluded.filter((x) => x.enrollment === '기타' && !x.note);
+    const list = (title, items, cls) => el('div', { class: 'notice ' + cls }, el('strong', {}, title), el('ul', { style: 'margin:6px 0 0;padding-left:18px' }, items.map((t) => el('li', {}, t))));
+    const nodes = [];
+    if (block.length) nodes.push(list('먼저 해결해야 할 것', block, 'bad'));
+    nodes.push(list('확정하면 이렇게 저장됩니다', [
+      `응시: ${c.normal}명 (원점수 그대로)`,
+      `미응시 후 응시: ${c.makeup_taken}명 (원점수의 90%, 짝수 맞춤)`,
+      `끝까지 미응시 → 기본점 ${base.base_score}점: ${c.base_applied.length}명${c.base_applied.length ? ' (' + c.base_applied.map((x) => x.student_no).join(', ') + ')' : ''}`,
+      `대상 아님(점수 없음): ${c.excluded.length}명${c.excluded.length ? ' (' + c.excluded.map((x) => `${x.student_no} ${x.enrollment}`).join(', ') + ')' : ''}`,
+    ], 'good'));
+    if (etc.length) nodes.push(list('확인 권장', [`학적 '기타'인데 사유 메모가 없는 학생: ${etc.map((x) => x.student_no).join(', ')}`], 'warn'));
+    nodes.push(el('p', { class: 'small muted', style: 'margin:0' }, '확정하면 재응시·시간 조정·미응시 처리·회차 열기가 잠깁니다. 꼭 고쳐야 하면 사유를 적고 확정을 해제할 수 있으며, 해제 기록이 남습니다.'));
+    modal(`${state.round}회 최종 마감(점수 확정)`, nodes, [
+      { text: '취소' },
+      ...(block.length ? [] : [{ text: '확정', cls: 'primary', onClick: async () => {
+        const r = await rpc('admin_finalize', { p_round: state.round });
+        if (r && r.ok) { toast(`${state.round}회 점수를 확정했습니다 (${r.students}명).`); initResults(); }
+      } }]),
+    ]);
+    $('modal-body').style.maxWidth = '720px';
+  }
+  function unfinalize() {
+    const reason = el('input', { type: 'text', placeholder: '예: 10315 기기 고장 확인되어 재응시 필요' });
+    modal(`${state.round}회 확정 해제`, [
+      el('p', {}, '확정을 풀면 점수를 다시 바꿀 수 있습니다. 해제 사유와 해제 전 점수는 기록에 남습니다. 고친 뒤 다시 확정하세요.'),
+      el('div', { class: 'field' }, el('label', {}, '사유 (필수)'), reason),
+    ], [
+      { text: '취소' },
+      { text: '확정 해제', cls: 'danger solid', onClick: async () => {
+        if (!reason.value.trim()) { toast('사유를 적어 주세요.'); return false; }
+        const r = await rpc('admin_unfinalize', { p_round: state.round, p_reason: reason.value.trim() });
+        if (r && r.ok) { toast('확정을 해제했습니다.'); initResults(); }
+      } },
+    ]);
+  }
+  // 성적 확정표(반별 한 장): 확정된 점수 그대로
+  async function printFinal() {
+    const f = state.finals[state.round];
+    const { data: rows } = await sb.from('final_scores').select('*').eq('round_no', state.round).order('student_no');
+    const classes = state.resCls === 'all' || state.resCls === undefined ? classList() : [state.resCls];
+    const area = $('print-area'); area.innerHTML = '';
+    const title = roundTitle(state.round);
+    classes.forEach((c) => {
+      const list = (rows || []).filter((r) => r.class_no === c);
+      if (!list.length) return;
+      const act = list.filter((r) => !r.excluded && r.final_score != null);
+      const avg = act.length ? (act.reduce((a, r) => a + r.final_score, 0) / act.length).toFixed(1) : '-';
+      area.append(el('div', { class: 'print-page final-sheet' },
+        el('h2', {}, `${title} 성적 확정표 · ${c}반`),
+        el('div', { class: 'meta' }, `확정 일시 ${fmtTime(f.finalized_at)}   ·   확정 ${f.finalized_email || ''}   ·   응시 대상 ${act.length}명   ·   평균 ${avg}점`),
+        el('table', {},
+          el('thead', {}, el('tr', {}, ['학번', '학적', '응시', '정답', '원점수', '미응시 처리', '최종 점수', '산출 근거'].map((h) => el('th', {}, h)))),
+          el('tbody', {}, list.map((r) => el('tr', {},
+            el('td', {}, r.student_no), el('td', {}, r.enrollment || ''), el('td', {}, r.excluded ? '' : (r.taken ? '응시' : '미응시')),
+            el('td', {}, r.taken ? `${r.correct}/${r.total}` : ''), el('td', {}, r.raw_score ?? ''), el('td', {}, r.absent ? '예' : ''),
+            el('td', { class: 'fin' }, r.final_score ?? ''), el('td', {}, r.basis))))),
+        el('div', { class: 'sign' }, el('span', {}, '담당 교사 ____________________ (인)'), el('span', {}, '확인 ____________________ (인)'))));
+    });
+    window.print();
+  }
+
   function renderReviewCard() {
     const r = state.rounds.find((x) => x.round_no === state.round);
     const card = $('review-card'); card.innerHTML = '';
@@ -617,7 +737,10 @@
     const rows = filteredResults();
     const active = rows.filter((s) => !s.excluded);
     const done = active.filter((s) => s.status === 'submitted');
-    const avg = done.length ? (done.reduce((a, s) => a + (s.final_score ?? s.score), 0) / done.length).toFixed(1) : '-';
+    const locked = isLocked();
+    const finalOf = (s) => (locked ? ((state.finalMap[s.student_no] || {}).final_score ?? null) : s.final_score);
+    const scored = active.filter((s) => finalOf(s) != null);
+    const avg = scored.length ? (scored.reduce((a, s) => a + finalOf(s), 0) / scored.length).toFixed(1) : '-';
     const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
     $('res-kpis').innerHTML = '';
     $('res-kpis').append(k('응시 대상', active.length), k('제출', `${done.length}/${active.length}`), k('평균 최종 점수', avg),
@@ -644,12 +767,18 @@
       if (s.device_conflicts) flags.push(badge('bad', `다른 기기 ${s.device_conflicts}`, '다른 기기로 접속을 시도함'));
       (s.adjust || []).forEach((a) => flags.push(badge('primary', `${a.kind === 'restore' ? '시간 복구' : '시간 연장'} ${Math.round(a.seconds / 60)}분`, a.reason)));
       if (s.status !== 'none' && s.lockdown) flags.push(badge('good', '잠금', '테스트 응시 잠금 모드로 응시'));
-      const scoreCell = s.final_score == null ? el('span', { class: 'sub' }, '—') : [
-        el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, s.final_score),
+      const fz = locked ? state.finalMap[s.student_no] : null;
+      let scoreCell;
+      if (fz && fz.final_score != null && !fz.taken) scoreCell = [el('div', { class: 'score makeup' }, fz.final_score), el('div', { class: 'sub' }, '끝까지 미응시 · 기본점')];
+      else if (fz && fz.final_score != null) scoreCell = [el('div', { class: 'score' + (fz.absent && fz.final_score !== fz.raw_score ? ' makeup' : '') }, fz.final_score),
+        el('div', { class: 'sub' }, (fz.absent ? `원점수 ${fz.raw_score} · ` : '') + `정답 ${fz.correct}/${fz.total}`)];
+      else if (s.final_score != null) scoreCell = [el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, s.final_score),
         el('div', { class: 'sub' }, (s.absent ? `원점수 ${s.score} · ` : '') + `정답 ${s.correct}/${s.total}`)];
+      else if (!s.excluded && s.absent) scoreCell = el('span', { class: 'sub', title: '끝까지 응시하지 않으면 확정할 때 기본점이 들어갑니다' }, '확정 시 기본점');
+      else scoreCell = el('span', { class: 'sub' }, '—');
       const acts = el('div', { class: 'acts' });
       if (s.attempt_id && s.status !== 'none') acts.append(el('button', { class: 'btn sm', type: 'button', onclick: () => showDetail(s.attempt_id, s.student_no) }, '상세'));
-      if (s.status !== 'none') acts.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시'));
+      if (s.status !== 'none' && !locked) acts.append(el('button', { class: 'btn sm danger', type: 'button', onclick: () => resetAttempt(state.round, s.student_no, initResults) }, '재응시'));
       body.append(el('tr', { class: s.excluded ? 'dim' : '' },
         el('td', { class: 'sno' }, s.student_no),
         el('td', {}, enrollSelect(s, () => { renderResults(); initResults(); })),
@@ -666,6 +795,9 @@
     if (s.excluded) {
       return el('span', { class: 'sub', title: '응시 대상이 아니라 미응시 처리를 할 수 없습니다. 대상이 맞다면 학적을 재학으로 바꾸세요(수업 운영의 학적 칸 또는 학생·코드 화면).' }, '학적 변경 후 가능');
     }
+    if (isLocked()) {
+      return s.absent ? el('span', { class: 'badge warn', title: '점수가 확정되어 바꿀 수 없습니다' }, '미응시') : el('span', { class: 'sub', title: '점수가 확정되어 바꿀 수 없습니다' }, '—');
+    }
     const chk = el('input', { type: 'checkbox', checked: s.absent ? true : null });
     chk.addEventListener('change', () => setAbsent(s, chk.checked, after));
     return el('label', { style: 'font-weight:400;margin:0;white-space:nowrap', title: s.absent ? (s.absent_reason || '미응시') : '체크하면 미응시 처리(이후 응시하면 90% 환산)' },
@@ -681,7 +813,7 @@
       if (!(await confirmBox('미응시 처리 해제', `${s.student_no}의 미응시 처리를 해제합니다. 응시했다면 원점수가 그대로 최종 점수가 됩니다.`, '해제'))) { after(); return; }
       ({ error } = await sb.from('absences').delete().eq('round_no', state.round).eq('student_no', s.student_no));
     }
-    if (error) { toast('저장하지 못했습니다.'); return; }
+    if (error) { toast(errMsg(error)); after(); return; }
     toast(on ? `${s.student_no} 미응시 처리` : `${s.student_no} 미응시 해제`);
     after();
   }
@@ -700,6 +832,8 @@
       화면이탈: s.leaves, 이탈시간초: s.away_seconds, 차단시도: s.blocked, 다른기기접속: s.device_conflicts, 복귀직후답: s.answers_after_return,
       잠금모드: s.status !== 'none' ? (s.lockdown ? '예' : '아니오') : '',
       시간조정: (s.adjust || []).map((a) => `${a.kind === 'restore' ? '복구' : '연장'} ${Math.round(a.seconds / 60)}분: ${a.reason}`).join(' / '),
+      확정최종점수: isLocked() ? ((state.finalMap[s.student_no] || {}).final_score ?? '') : '미확정',
+      산출근거: isLocked() ? ((state.finalMap[s.student_no] || {}).basis || '') : '',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     // 학번은 글자로(앞자리 보존)
@@ -895,7 +1029,7 @@
         chk.addEventListener('change', async () => {
           const { data, error } = await sb.from('students').update({ excluded: !chk.checked }).eq('student_no', s.student_no).select('excluded').single();
           if (error) { toast('저장하지 못했습니다.'); loadStudents(); return; }
-          if (data.excluded) await sb.from('absences').delete().eq('student_no', s.student_no);
+          if (data.excluded) await clearAbsences(s.student_no);
           toast(`${s.student_no} ` + (data.excluded ? '응시 대상 아님' : '응시 대상')); loadStudents();
         });
         target = el('label', { title: '학적이 기타일 때만 직접 바꿀 수 있습니다' }, chk, el('span', { style: 'margin-left:6px' }, chk.checked ? '대상' : '대상 아님'));

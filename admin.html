@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261203a">
+<link rel="stylesheet" href="css/style.css?v=20261204a">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -89,7 +89,13 @@
     .slip .sn { font-size: 15pt; font-weight: 800; }
     .slip .cd { font-size: 20pt; font-weight: 800; letter-spacing: 2pt; font-family: Consolas, monospace; }
     .slip .hint { font-size: 8.5pt; color: #444; }
+    .final-sheet .meta { font-size: 10pt; margin-bottom: 4mm; }
+    .final-sheet table { width: 100%; border-collapse: collapse; font-size: 10pt; }
+    .final-sheet th, .final-sheet td { border: 1px solid #555; padding: 1.2mm 2mm; text-align: center; position: static; background: none; }
+    .final-sheet td.fin { font-weight: 800; }
+    .final-sheet .sign { display: flex; justify-content: space-between; margin-top: 10mm; font-size: 11pt; }
   }
+  #final-card.final-on { border-color: var(--good); background: var(--good-soft); }
 </style>
 </head>
 <body>
@@ -177,6 +183,7 @@
       <div class="spacer"></div>
       <button class="btn" type="button" id="btn-xlsx">엑셀로 받기(전체 항목)</button>
     </div>
+    <div class="card stack" id="final-card"></div>
     <div class="kpis" id="res-kpis"></div>
     <div class="row">
       <div class="chips" id="res-filter" role="group" aria-label="보기"></div>
@@ -335,12 +342,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261203a"></script>
+<script src="config.js?v=20261204a"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261203a"></script>
-<script src="js/admin.js?v=20261203a"></script>
+<script src="js/docx-parse.js?v=20261204a"></script>
+<script src="js/admin.js?v=20261204a"></script>
 </body>
 </html>

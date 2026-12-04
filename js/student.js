@@ -660,10 +660,12 @@
       else {
         const row = el('div', 'row');
         const s = el('div', 'score-big', `${x.score}점`);
-        const d = el('div', 'muted', `맞힌 문항 ${x.correct} / ${x.total}`);
+        const d = el('div', 'muted', x.base ? '미응시 · 기본점' : `맞힌 문항 ${x.correct} / ${x.total}`);
         row.append(s, d); card.appendChild(row);
+        if (x.base) card.appendChild(el('p', 'small muted', '이 회차에 끝까지 응시하지 않아 기본점이 적용되었습니다(교과협의회 결정).'));
         if (x.makeup && x.raw_score != null) card.appendChild(el('p', 'small muted', `미응시 후 응시: 원점수 ${x.raw_score}점의 90%를 짝수로 맞춘 점수입니다 (기본점 미만이면 기본점).`));
-        if (!x.review) card.appendChild(el('p', 'small muted', '문항별 정답은 모든 응시가 끝난 뒤 공개됩니다.'));
+        if (!x.review && !x.base) card.appendChild(el('p', 'small muted', '문항별 정답은 모든 응시가 끝난 뒤 공개됩니다.'));
+        if (x.finalized) card.appendChild(el('span', 'badge good', '점수 확정'));
       }
       if (x.review) {
         const wrong = x.review.filter((q) => !q.correct).length;
