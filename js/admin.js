@@ -1103,7 +1103,7 @@
             const m = c.match(/만점\s*([\d.]+)\s*,\s*([\d.]+)\s*%/);
             if (m) areas.push({ i, name: c.replace(/\(?\s*만점.*$/, '').trim() || `영역${areas.length + 1}`, full: Number(m[1]), wt: Number(m[2]) });
           });
-          cols = { bn: iBn, name: cells.findIndex((c) => /^성\s*명$/.test(c)), sum: cells.findIndex((c) => /^합\s*계$/.test(c)), areas };
+          cols = { bn: iBn, name: cells.findIndex((c) => /^성\s*명$/.test(c)), sum: cells.findIndex((c) => /^합\s*계$/.test(c)), note: cells.findIndex((c) => /^비\s*고$/.test(c)), areas };
           continue;
         }
         if (!cols || !cols.areas.length) continue;
@@ -1111,7 +1111,7 @@
         if (!m) continue;
         rows.push({ sno: `1${String(Number(m[1])).padStart(2, '0')}${String(Number(m[2])).padStart(2, '0')}`, ban: cells[cols.bn],
           name: cols.name >= 0 ? cells[cols.name] : '', scores: cols.areas.map((a) => cells[a.i]),
-          sum: cols.sum >= 0 ? cells[cols.sum] : '', areas: cols.areas });
+          sum: cols.sum >= 0 ? cells[cols.sum] : '', note: cols.note >= 0 ? cells[cols.note] : '', areas: cols.areas });
       }
     }
     return rows.length ? rows : null;
@@ -1120,8 +1120,10 @@
     box.innerHTML = '';
     const isNum = (v) => String(v).trim() !== '' && !isNaN(Number(String(v).replace(/,/g, '')));
     const N = (v) => Number(String(v).replace(/,/g, ''));
-    const { data: st } = await sb.from('students').select('student_no');
-    const known = new Set((st || []).map((s) => s.student_no));
+    const { data: st } = await sb.from('students').select('student_no, class_no, enrollment, excluded');
+    const stu = new Map((st || []).map((s) => [s.student_no, s]));
+    const known = new Set(stu.keys());
+    const CHG = (n) => ((n || '').match(/전출|자퇴/) || [])[0] || '';   // 나이스 비고의 학적변동(전출·자퇴)
     const data = rows.map((r) => {
       let v = null, why = '';
       if (r.scores.some((x) => !isNum(x))) why = '영역 점수 빈칸';
@@ -1132,20 +1134,49 @@
         if (isNum(r.sum) && Math.abs(N(r.sum) - v) > 0.05 && Math.abs(N(r.sum) - raw) > 0.05) why = `합계(${r.sum})가 영역 점수와 맞지 않음`;
         else if (v < 0 || v > 100) why = '0~100 벗어남';
       }
-      return { ...r, v, why, known: known.has(r.sno) };
+      return { ...r, v, why, known: known.has(r.sno), chg: CHG(r.note), cur: (stu.get(r.sno) || {}).enrollment || '재학' };
     });
     const mine = data.filter((x) => x.known);
     const ok = mine.filter((x) => !x.why);
     const bad = mine.filter((x) => x.why);
     const a0 = rows[0].areas;
+    // 학적변동 대조: 1학기 비고(전출·자퇴)와 지금 학적이 다르면 알림 — 반영은 교사가 버튼으로
+    const todo = mine.filter((x) => x.chg && x.cur === '재학');
+    const odd = mine.filter((x) => !x.chg && x.cur !== '재학');
+    const applyChg = async (list) => {
+      for (const x of list) {
+        const { data, error } = await sb.from('students').update({ enrollment: x.chg, note: `1학기 나이스 비고: ${x.chg}` }).eq('student_no', x.sno).select('excluded').single();
+        if (error) { toast(`${x.sno} 학적을 바꾸지 못했습니다.`); return false; }
+        if (data.excluded) await clearAbsences(x.sno, (stu.get(x.sno) || {}).class_no);
+        x.cur = x.chg;
+      }
+      return true;
+    };
+    if (todo.length || odd.length) {
+      const sec = el('div', { class: 'notice warn', style: 'margin-bottom:8px' });
+      sec.append(el('div', { style: 'font-weight:700;margin-bottom:6px' }, '학적변동 확인 (1학기 나이스 비고 ↔ 지금 사이트 학적)'));
+      todo.forEach((x) => sec.append(el('div', { class: 'row', style: 'gap:8px;margin:4px 0' },
+        el('span', {}, `${x.sno} ${x.name}: 1학기 비고 '${x.chg}' — 지금 '재학'(응시 대상)`),
+        el('button', { class: 'btn sm', type: 'button', onclick: async () => {
+          if (!(await confirmBox(`${x.sno} 학적: ${x.chg}`, `학적을 '${x.chg}'(으)로 바꾸고 응시 대상에서 뺍니다. 마감 전 회차의 미응시 기록도 지워집니다.`, '바꾸기'))) return;
+          if (await applyChg([x])) { toast(`${x.sno} 학적 ${x.chg} · 응시 대상 아님`); neisPreview(box, rows, file); }
+        } }, `'${x.chg}'(으)로 바꾸기`))));
+      if (todo.length > 1) sec.append(el('div', { class: 'row', style: 'margin-top:6px' }, el('button', { class: 'btn sm', type: 'button', onclick: async () => {
+        if (!(await confirmBox('학적변동 모두 반영', `${todo.map((x) => `${x.sno}(${x.chg})`).join(', ')} — ${todo.length}명을 응시 대상에서 뺍니다. 마감 전 회차의 미응시 기록도 지워집니다.`, '모두 바꾸기'))) return;
+        if (await applyChg(todo)) { toast(`${todo.length}명 학적 반영`); neisPreview(box, rows, file); }
+      } }, `${todo.length}명 모두 반영`)));
+      odd.forEach((x) => sec.append(el('div', { class: 'small', style: 'margin:4px 0' }, `${x.sno} ${x.name}: 지금 '${x.cur}'(응시 대상 아님)인데 1학기 비고는 없음 — 2학기 변동이면 그대로 두세요.`)));
+      box.append(sec);
+    }
     box.append(el('div', { class: 'notice', style: 'margin-bottom:8px' },
       `파일 ${data.length}명 중 이 사이트 명단에 있는 학생 ${mine.length}명을 읽었습니다. 기준점 = ${a0.map((a) => `${a.name}(만점 ${a.full}, ${a.wt}%)`).join(' + ')} → 100점 환산 합계. 성명은 확인용이며 저장하지 않습니다.`));
     box.append(el('div', { class: 'table-wrap fit inner', style: 'max-height:360px;overflow:auto' }, el('table', { class: 'lean' },
       el('thead', {}, el('tr', {}, el('th', {}, '반/번호'), el('th', {}, '성명'), el('th', {}, '→ 학번'),
-        ...a0.map((a) => el('th', { class: 'num' }, a.name)), el('th', { class: 'num' }, '파일 합계'), el('th', { class: 'num' }, '기준점'))),
+        ...a0.map((a) => el('th', { class: 'num' }, a.name)), el('th', { class: 'num' }, '파일 합계'), el('th', { class: 'num' }, '기준점'), el('th', {}, '1학기 비고'), el('th', {}, '지금 학적'))),
       el('tbody', {}, mine.map((x) => el('tr', {}, el('td', {}, x.ban), el('td', {}, x.name), el('td', { class: 'sno' }, x.sno),
         ...x.scores.map((s) => el('td', { class: 'num' }, s)), el('td', { class: 'num' }, x.sum),
-        el('td', { class: 'num', style: 'font-weight:800' }, x.why ? el('span', { class: 'badge warn' }, x.why) : nfmt(x.v))))))));
+        el('td', { class: 'num', style: 'font-weight:800' }, x.why ? el('span', { class: 'badge warn' }, x.why) : nfmt(x.v)),
+        el('td', {}, x.note), el('td', {}, x.cur === '재학' ? x.cur : el('span', { class: 'badge' }, x.cur))))))));
     if (bad.length) box.append(el('div', { class: 'notice warn', style: 'margin-top:8px' }, `올리지 않는 ${bad.length}명: ${bad.map((x) => `${x.sno}(${x.why})`).join(', ')}`));
     box.append(el('div', { class: 'row', style: 'margin-top:10px' }, el('div', { class: 'spacer' }),
       el('button', { class: 'btn primary', type: 'button', disabled: ok.length ? null : true, onclick: async () => {
