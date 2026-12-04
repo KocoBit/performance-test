@@ -1018,10 +1018,38 @@
   function prevUploadBox(open) {
     const box = el('details', { class: 'prev-up' });
     const info = el('span', { class: 'sub', style: 'margin-left:8px' }, '');
-    sb.from('prev_scores').select('student_no', { count: 'exact', head: true }).then(({ count }) => { info.textContent = count ? `올린 학생 ${count}명` : '아직 없음'; if (open && !count) box.open = true; });
     box.append(el('summary', {}, '직전 학기 점수 올리기 (2순위: 컴퓨터시스템일반 수행평가)', info));
     const body = el('div', { class: 'stack', style: 'margin-top:12px' });
     box.append(body);
+    // 반별 현황: 반마다 올린 학생 수 / 명단 학생 수, 반을 누르면 학번별 기준점
+    const status = el('div', { class: 'stack', style: 'gap:8px' });
+    body.append(status);
+    Promise.all([sb.from('prev_scores').select('student_no, score'), sb.from('students').select('student_no, class_no, excluded').order('student_no')]).then(([p, s]) => {
+      const sc = new Map((p.data || []).map((x) => [x.student_no, x.score]));
+      info.textContent = sc.size ? `올린 학생 ${sc.size}명` : '아직 없음';
+      if (open && !sc.size) box.open = true;
+      const studs = (s.data || []).filter((x) => !x.excluded);
+      const classes = [...new Set(studs.map((x) => x.class_no))].sort((a, b) => a - b);
+      if (!classes.length) return;
+      const list = el('div', {});
+      let cur = null;
+      const show = (c) => {
+        list.innerHTML = '';
+        if (cur === c) { cur = null; return; }
+        cur = c;
+        const rows = studs.filter((x) => x.class_no === c);
+        list.append(el('div', { class: 'table-wrap fit inner', style: 'max-height:320px' }, el('table', { class: 'lean' },
+          el('thead', {}, el('tr', {}, el('th', {}, '학번'), el('th', { class: 'num' }, '직전 학기 기준점'))),
+          el('tbody', {}, rows.map((x) => el('tr', {}, el('td', { class: 'sno' }, x.student_no),
+            el('td', { class: 'num', style: 'font-weight:800' }, sc.has(x.student_no) ? nfmt(sc.get(x.student_no)) : el('span', { class: 'badge warn' }, '없음'))))))));
+      };
+      status.append(el('div', { class: 'small muted' }, '반별 현황 (반을 누르면 학번별 점수를 봅니다. 대상 아님 학생은 세지 않음)'),
+        el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, classes.map((c) => {
+          const all = studs.filter((x) => x.class_no === c), n = all.filter((x) => sc.has(x.student_no)).length;
+          return el('button', { class: 'btn sm', type: 'button', onclick: () => show(c),
+            style: n === all.length ? 'border-color:var(--good);color:var(--good)' : n ? 'border-color:var(--warn);color:var(--warn)' : '' }, `${c}반 ${n}/${all.length}`);
+        })), list);
+    });
     const file = el('input', { type: 'file', accept: '.xlsx,.xls,.csv' });
     const prev = el('div', {});
     body.append(
