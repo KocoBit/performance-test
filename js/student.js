@@ -659,7 +659,8 @@
       else if (x.state === 'waiting') card.appendChild(el('p', 'muted', '제출 완료. 점수는 이 회차가 마감된 뒤 공개됩니다.'));
       else {
         const row = el('div', 'row');
-        const s = el('div', 'score-big', `${x.score}점`);
+        const sv = Math.round(Number(x.score) * 100) / 100;
+        const s = el('div', 'score-big', `${Number.isInteger(sv) ? sv : sv.toFixed(2)}점`);
         const d = el('div', 'muted', x.base ? '미응시 · 인정점' : `맞힌 문항 ${x.correct} / ${x.total}`);
         row.append(s, d); card.appendChild(row);
         if (x.base) card.appendChild(el('p', 'small muted', '이 회차에 끝까지 응시하지 않아 학업성적관리규정과 교과협의 결과에 따른 인정점이 적용되었습니다.'));

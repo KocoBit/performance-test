@@ -3,6 +3,19 @@
   const sb = window.supabase.createClient(PT_CONFIG.url, PT_CONFIG.anonKey);
   const $ = (id) => document.getElementById(id);
   const MARKS = ['①', '②', '③', '④', '⑤'];
+  // 점수 표시: 정수는 그대로(86), 소수가 있으면 둘째 자리까지(82.80). 계산값은 바꾸지 않음
+  function fmtNum(v) {
+    if (v === null || v === undefined || v === '' || isNaN(Number(v))) return '-';
+    const n = Math.round(Number(v) * 100) / 100;
+    return Number.isInteger(n) ? String(n) : n.toFixed(2);
+  }
+  // 서버가 만든 산출 근거 문구 안의 소수(82.8)도 둘째 자리(82.80)로
+  const fixDec = (t) => (t == null ? t : String(t).replace(/(\d+\.\d)(?!\d)/g, '$10'));
+  // 엑셀: 소수가 있는 숫자 칸은 0.00 형식
+  function xlsxDec(ws) {
+    Object.keys(ws).forEach((k) => { const c = ws[k]; if (k[0] !== '!' && c && c.t === 'n' && !Number.isInteger(c.v)) c.z = '0.00'; });
+    return ws;
+  }
   const CLASSES_FALLBACK = 8;
 
   const state = { view: 'run', round: 1, cls: null, rounds: [], classCount: CLASSES_FALLBACK, monitorTimer: null, results: null, stats: null, myClasses: [], lastPin: null };
@@ -742,7 +755,7 @@
     if ((state.resTab || 'dash') === 'dash') renderDash(); else renderAll();
   }
   const avgOf = (arr) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null);
-  const fmt1 = (v) => (v == null ? '-' : v.toFixed(1));
+  const fmt1 = (v) => fmtNum(v);
   const RC = ['var(--primary)', '#d9730d', '#0f8a5f', '#8e44ad'];
 
   function renderDash() {
@@ -776,7 +789,7 @@
       const okv = vals.filter((v) => v != null);
       svg += `<g class="cls-row" data-cls="${c}" style="cursor:pointer"><rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="transparent"/><text x="${L - 14}" y="${y + 5}" text-anchor="end" font-size="14" font-weight="700" fill="#17202b">${c}반</text>`;
       if (okv.length > 1) svg += `<line x1="${X(Math.min(...okv))}" x2="${X(Math.max(...okv))}" y1="${y}" y2="${y}" stroke="#c5cdd8" stroke-width="3"/>`;
-      vals.forEach((v, j) => { if (v != null) svg += `<circle cx="${X(Math.max(lo, v))}" cy="${y}" r="7" fill="${RC[j]}"><title>${c}반 ${rounds[j]}회 평균 ${v.toFixed(1)}점</title></circle>`; });
+      vals.forEach((v, j) => { if (v != null) svg += `<circle cx="${X(Math.max(lo, v))}" cy="${y}" r="7" fill="${RC[j]}"><title>${c}반 ${rounds[j]}회 평균 ${fmtNum(v)}점</title></circle>`; });
       svg += '</g>';
     });
     svg += '</svg>';
@@ -864,7 +877,7 @@
       rounds.forEach((r) => { const x = s.r[r] || {}; o[`${r}회`] = x.score ?? ''; o[`${r}회 근거`] = KIND[x.kind || ''] || ''; o[`${r}회 확정`] = isLocked(r, s.class_no) ? '확정' : '확정 전'; });
       return o;
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = xlsxDec(XLSX.utils.json_to_sheet(rows));
     rows.forEach((_, i) => { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: 0 })]; if (c) c.t = 's'; });
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '전체 학생 점수');
     const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
@@ -1235,7 +1248,7 @@
       const list = (rows || []).filter((x) => x.class_no === c);
       if (!list.length) return;
       const act = list.filter((x) => !x.excluded && x.final_score != null);
-      const avg = act.length ? (act.reduce((a, x) => a + Number(x.final_score), 0) / act.length).toFixed(1) : '-';
+      const avg = act.length ? fmtNum(act.reduce((a, x) => a + Number(x.final_score), 0) / act.length) : '-';
       area.append(el('div', { class: 'print-page final-sheet' },
         el('h2', {}, `${title} 성적 확정표 · ${c}반`),
         el('div', { class: 'meta' }, `확정 일시 ${fmtTime(f.finalized_at)}   ·   확정 ${f.finalized_email || ''}   ·   응시 대상 ${act.length}명   ·   평균 ${avg}점`),
@@ -1244,7 +1257,7 @@
           el('tbody', {}, list.map((x) => el('tr', {},
             el('td', {}, x.student_no), el('td', {}, x.enrollment || ''), el('td', {}, x.excluded ? '' : (x.taken ? '응시' : '미응시')),
             el('td', {}, x.taken ? `${x.correct}/${x.total}` : ''), el('td', {}, x.raw_score ?? ''), el('td', {}, x.absent ? (x.absent_category || '미분류') : ''),
-            el('td', { class: 'fin' }, x.final_score == null ? '' : nfmt(x.final_score)), el('td', {}, x.basis))))),
+            el('td', { class: 'fin' }, x.final_score == null ? '' : nfmt(x.final_score)), el('td', {}, fixDec(x.basis)))))),
         el('div', { class: 'sign' }, el('span', {}, '담당 교사 ____________________ (인)'), el('span', {}, '확인 ____________________ (인)'))));
     });
     window.print();
@@ -1257,7 +1270,7 @@
     3: '3순위 · 이번 회차 나머지 학생 최종 점수의 평균',
   };
   const num = (v) => (v == null || v === '' ? null : Number(v));
-  const nfmt = (v) => (v == null ? '-' : String(Math.round(Number(v) * 100) / 100));
+  const nfmt = (v) => fmtNum(v);
   async function loadRecog(round) {
     const list = (await rpc('admin_recog', { p_round: round })) || [];
     state.recog = Object.fromEntries(list.map((g) => [g.student_no, g]));
@@ -1296,7 +1309,7 @@
       el('p', { class: 'small muted', style: 'margin-top:0' }, '학업성적관리규정 제15조: 아래 순서로 기준점을 정하고, 결시 사유에 따른 비율을 적용합니다(소수 셋째 자리에서 반올림).'),
       el('ol', { class: 'rank-list' }, [1, 2, 3].map((n) => el('li', { class: n === g.rank ? 'on' : '' }, RANK_TEXT[n].replace(/^\d순위 · /, ''), n === g.rank ? el('span', { class: 'tag t-rc' }, '적용') : null))),
       el('div', { class: 'notice good' },
-        el('div', {}, el('strong', {}, `기준점 ${nfmt(g.base)}점`), ` · ${g.detail}`),
+        el('div', {}, el('strong', {}, `기준점 ${nfmt(g.base)}점`), ` · ${fixDec(g.detail)}`),
         el('div', { style: 'margin-top:4px' }, `결시 사유 ${g.category} → ${ruleLabel(g)}`),
         el('div', { style: 'margin-top:4px;font-size:1.15rem' }, el('strong', {}, g.point == null ? '인정점: 결시 사유를 먼저 고르세요' : `인정점 ${nfmt(g.point)}점`), g.point == null ? null : ` (${formula(g)})`),
         g.rank === 3 ? el('div', { class: 'small', style: 'margin-top:4px' }, '직전 학기 점수를 올리면 2순위로 바뀝니다(아래 "직전 학기 점수 올리기").') : null),
@@ -1336,7 +1349,7 @@
             el('td', {}, locked ? (g.category || '미분류') : absCatSelect({ student_no: g.student_no }, state.round, initResults)),
             ...((g.rule === 'low' || g.rule === 'refuse') && !g.override
               ? [el('td', { class: 'muted' }, '—'), el('td', { class: 'num muted' }, '—'), el('td', { class: 'small' }, g.rule === 'refuse' ? '출석했으나 응시 거부 · 평가계획서 Ⅱ-3-라' : `미인정결은 기준점을 쓰지 않음 · 학년 최하점 ${nfmt(g.low)}`)]
-              : [el('td', {}, rankTag(g.rank)), el('td', { class: 'num' }, nfmt(g.base)), el('td', { class: 'small' }, g.detail)]),
+              : [el('td', {}, rankTag(g.rank)), el('td', { class: 'num' }, nfmt(g.base)), el('td', { class: 'small' }, fixDec(g.detail))]),
             el('td', { class: 'small' }, g.point == null ? el('span', { class: 'badge warn' }, '결시 사유 필요') : ruleLabel(g)),
             el('td', { class: 'num', style: 'font-weight:800;font-size:1.05rem' }, g.point == null ? '' : nfmt(g.point)),
             el('td', {}, locked ? el('span', { class: 'sub' }, '확정 🔒') : el('button', { class: 'btn sm', type: 'button', onclick: () => recogModal(g.student_no) }, '근거·예외')));
@@ -1642,7 +1655,7 @@
     const lk = (s) => isLocked(state.round, s.class_no);
     const finalOf = (s) => (lk(s) ? ((state.finalMap[s.student_no] || {}).final_score ?? null) : s.final_score);
     const scored = active.filter((s) => finalOf(s) != null);
-    const avg = scored.length ? (scored.reduce((a, s) => a + finalOf(s), 0) / scored.length).toFixed(1) : '-';
+    const avg = scored.length ? fmtNum(scored.reduce((a, s) => a + finalOf(s), 0) / scored.length) : '-';
     const k = (label, v) => el('div', { class: 'kpi' }, el('div', { class: 'v' }, v), el('div', { class: 'k' }, label));
     $('res-kpis').innerHTML = '';
     $('res-kpis').append(k('응시 대상', active.length), k('제출', `${done.length}/${active.length}`), k('평균 최종 점수', avg),
@@ -1681,11 +1694,11 @@
       let scoreCell;
       if (fz && fz.final_score != null && !fz.taken) {
         const m = /인정점 (\d)순위/.exec(fz.basis || '');
-        scoreCell = [el('div', { class: 'score makeup', title: fz.basis }, nfmt(fz.final_score)), el('div', { class: 'sub', title: fz.basis }, '인정점 ', m ? rankTag(Number(m[1])) : el('span', { class: 'tag t-rc' }, (fz.basis || '').includes('미인정') ? '미인정' : (fz.basis || '').includes('응시 거부') ? '응시 거부' : '미참여 점수'))];
+        scoreCell = [el('div', { class: 'score makeup', title: fixDec(fz.basis) }, nfmt(fz.final_score)), el('div', { class: 'sub', title: fixDec(fz.basis) }, '인정점 ', m ? rankTag(Number(m[1])) : el('span', { class: 'tag t-rc' }, (fz.basis || '').includes('미인정') ? '미인정' : (fz.basis || '').includes('응시 거부') ? '응시 거부' : '미참여 점수'))];
       }
-      else if (fz && fz.final_score != null) scoreCell = [el('div', { class: 'score' + (fz.absent && fz.final_score !== fz.raw_score ? ' makeup' : '') }, fz.final_score),
+      else if (fz && fz.final_score != null) scoreCell = [el('div', { class: 'score' + (fz.absent && fz.final_score !== fz.raw_score ? ' makeup' : '') }, nfmt(fz.final_score)),
         el('div', { class: 'sub' }, (fz.absent ? `원점수 ${fz.raw_score} · ` : '') + `정답 ${fz.correct}/${fz.total}`)];
-      else if (s.final_score != null) scoreCell = [el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, s.final_score),
+      else if (s.final_score != null) scoreCell = [el('div', { class: 'score' + (s.absent && s.final_score !== s.score ? ' makeup' : '') }, nfmt(s.final_score)),
         el('div', { class: 'sub' }, (s.absent ? `${s.final_retake ? '3차 응시' : '2차 응시'} · 원점수 ${s.score} · ` : '') + `정답 ${s.correct}/${s.total}`)];
       else if (!s.excluded && s.absent) scoreCell = recogCell(s);
       else scoreCell = el('span', { class: 'sub' }, '—');
@@ -1770,9 +1783,9 @@
       잠금모드: s.status !== 'none' ? (s.lockdown ? '예' : '아니오') : '',
       시간조정: (s.adjust || []).map((a) => `${a.kind === 'restore' ? '복구' : '연장'} ${Math.round(a.seconds / 60)}분: ${a.reason}`).join(' / '),
       확정최종점수: isLocked(state.round, s.class_no) ? ((state.finalMap[s.student_no] || {}).final_score ?? '') : '미확정',
-      산출근거: isLocked(state.round, s.class_no) ? ((state.finalMap[s.student_no] || {}).basis || '') : '',
+      산출근거: isLocked(state.round, s.class_no) ? fixDec((state.finalMap[s.student_no] || {}).basis || '') : '',
     }));
-    const ws = XLSX.utils.json_to_sheet(rows);
+    const ws = xlsxDec(XLSX.utils.json_to_sheet(rows));
     // 학번은 글자로(앞자리 보존)
     rows.forEach((_, i) => { const c = ws[XLSX.utils.encode_cell({ r: i + 1, c: 0 })]; if (c) { c.t = 's'; } });
     const ws2 = XLSX.utils.json_to_sheet((state.stats || []).map((q) => ({ 번호: q.q_no, 단원: q.unit_no, 발문: q.stem, 출제횟수: q.shown, 정답수: q.correct, 정답률: q.shown ? Math.round((q.correct / q.shown) * 1000) / 10 : '' })));
