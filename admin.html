@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>수행평가 관리</title>
-<link rel="stylesheet" href="css/style.css?v=20261207a">
+<link rel="stylesheet" href="css/style.css?v=20261207b">
 <style>
   .topbar { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .topbar .wrap { padding-top: 10px; padding-bottom: 10px; }
@@ -218,8 +218,10 @@
       <button type="button" data-rtab="dash" class="on">대시보드</button>
       <button type="button" data-rtab="all">전체 학생 점수</button>
       <button type="button" data-rtab="detail">회차별 상세</button>
+      <button type="button" data-rtab="ana">성취 분석</button>
     </div>
     <div id="res-dash" class="stack"></div>
+    <div id="res-ana" class="stack hidden"></div>
     <div id="res-all" class="stack hidden">
       <div class="card row" style="align-items:flex-end">
         <div><label>반</label><div class="sel-row" id="all-class"></div></div>
@@ -426,12 +428,12 @@
 <div id="modal" class="modal-back hidden"><div class="modal" id="modal-body"></div></div>
 <div id="print-area"></div>
 
-<script src="config.js?v=20261207a"></script>
+<script src="config.js?v=20261207b"></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/xlsx.mini.min.js"></script>
 <script src="vendor/qrcode.js"></script>
-<script src="js/docx-parse.js?v=20261207a"></script>
-<script src="js/admin.js?v=20261207a"></script>
+<script src="js/docx-parse.js?v=20261207b"></script>
+<script src="js/admin.js?v=20261207b"></script>
 </body>
 </html>

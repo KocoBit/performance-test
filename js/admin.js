@@ -710,8 +710,8 @@
   function openResults() {
     const tab = state.resTab || 'dash';
     document.querySelectorAll('#res-tabs [data-rtab]').forEach((b) => b.classList.toggle('on', b.dataset.rtab === tab));
-    ['dash', 'all', 'detail'].forEach((x) => $('res-' + x).classList.toggle('hidden', x !== tab));
-    if (tab === 'detail') initResults(); else loadOverview();
+    ['dash', 'all', 'detail', 'ana'].forEach((x) => $('res-' + x).classList.toggle('hidden', x !== tab));
+    if (tab === 'detail') initResults(); else if (tab === 'ana') initAnalysis(); else loadOverview();
   }
   // 회차마다 학생별 최종 점수: 확정된 회차는 확정 점수, 아니면 지금 계산값
   async function loadOverview() {
@@ -873,6 +873,234 @@
     a.download = `수행평가_전체학생점수_${new Date().toISOString().slice(0, 10)}.xlsx`;
     document.body.appendChild(a); a.click(); a.remove();
   });
+
+  // ---------- 결과: 성취 분석(룰베이스) ----------
+  // 문항 → 학습 → 소주제 연결표. 근거: NCS 학습모듈 사무환경조성(LM0202030208_22v4)·자료 관리(LM0202030203_22v4)의 필요 지식 제목과 쪽
+  const SUBTOPICS = {
+    1: [
+      { u: 1, code: '1-가', title: '사무 관리 규정 (목적·원칙·대상)', pages: '3~4', qs: [1, 2, 3, 4] },
+      { u: 1, code: '1-나', title: '사무기기 관리·운용의 중요성', pages: '4', qs: [5, 6, 7, 10] },
+      { u: 1, code: '1-다', title: '소프트웨어 관리·사무기기 구매', pages: '5~6', qs: [8, 9] },
+      { u: 2, code: '2-가', title: '물품 관리 규정·비품과 소모품 분류', pages: '17~20', qs: [11, 12, 13, 14, 15] },
+      { u: 2, code: '2-나', title: '물품의 구매', pages: '21~22', qs: [16, 17] },
+      { u: 2, code: '2-다', title: '물품 수불대장·재물조사', pages: '22~24', qs: [18, 19, 20] },
+      { u: 3, code: '3-가', title: '사무 환경 관리의 의미·대상', pages: '47~48', qs: [21, 22, 23] },
+      { u: 3, code: '3-나', title: '물리적 환경 요소 (조명·온습도·소음·공기·색채)', pages: '48~50', qs: [24, 25, 26, 27, 28] },
+      { u: 3, code: '3-다', title: 'OA 증상·사무실 면적과 배치', pages: '51~52', qs: [29, 30] },
+      { u: 4, code: '4-가', title: '네트워크 정의·종류 (LAN·WAN·인트라넷·엑스트라넷)', pages: '71~72', qs: [31, 32, 33, 34] },
+      { u: 4, code: '4-나', title: '네트워크 관리 (FCAPS)', pages: '72~73', qs: [35, 36, 37] },
+      { u: 4, code: '4-다', title: '네트워크 장비·IP 주소·장애 관리', pages: '74~77', qs: [38, 39, 40] },
+      { u: 5, code: '5-가', title: '스마트워크 개념·유형·기대 효과', pages: '95~97', qs: [41, 42, 43, 44] },
+      { u: 5, code: '5-나', title: '스마트워크 관리 지원·도입 검토', pages: '97~100', qs: [45, 46, 47] },
+      { u: 5, code: '5-다', title: '스마트워크 시스템 (전자 정보 시스템·플랫폼·인프라)', pages: '101~104', qs: [48, 49, 50] },
+    ],
+    2: [
+      { u: 1, code: '1-가', title: '자료 수집의 목적·뜻', pages: '3~4', qs: [1, 2] },
+      { u: 1, code: '1-나', title: '자료 조사의 유형 (탐색·기술·인과)', pages: '4~5', qs: [3, 4, 5, 6] },
+      { u: 1, code: '1-다', title: '자료 조사의 방법 (설문·관찰)', pages: '6~7', qs: [7, 8, 9, 10] },
+      { u: 1, code: '1-라', title: '자료 수집 실행 (수행 내용)', pages: '15~21', qs: [11, 12] },
+      { u: 2, code: '2-가', title: '기술 통계 목적·대푯값 (최빈값·중앙값·평균)', pages: '26', qs: [13, 14, 15, 16] },
+      { u: 2, code: '2-나', title: '산포도·편차', pages: '26', qs: [17, 18, 19] },
+      { u: 2, code: '2-다', title: '자료 분석 절차', pages: '27', qs: [20, 21] },
+      { u: 2, code: '2-라', title: '분석·정리용 소프트웨어', pages: '28~29', qs: [22, 23, 24] },
+      { u: 3, code: '3-가', title: '자료 활용의 의미·형태', pages: '37', qs: [25, 26] },
+      { u: 3, code: '3-나', title: '비즈니스 문서와 업무 처리 과정', pages: '38~39', qs: [27, 28] },
+      { u: 3, code: '3-다', title: '품의서·구매 문서', pages: '40~41', qs: [29, 30, 31] },
+      { u: 3, code: '3-라', title: '보고서·업무 진행 문서', pages: '42~43', qs: [32, 33, 34, 35, 36] },
+    ],
+  };
+  // 판정 규칙: 충분 80% 이상 · 보통 60~79% · 보완 필요 60% 미만. 반·학년은 응답 10개 미만, 학생은 학습 문항 3개 미만이면 판정하지 않음
+  const ANA = { good: 0.8, mid: 0.6, minGroup: 10, minStudent: 3 };
+  const level = (rate, n, min) => (n < min ? { k: '', t: '응답 적음' } : rate >= ANA.good ? { k: 'good', t: '충분' } : rate >= ANA.mid ? { k: 'warn', t: '보통' } : { k: 'bad', t: '보완 필요' });
+  const pctTxt = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+
+  async function loadAnalysis() {
+    const [{ data: qs }, { data: units }, { data: at }, { data: st }] = await Promise.all([
+      sb.from('questions').select('id,round_no,unit_no,q_no,answer,options,stem,page'),
+      sb.from('units').select('round_no,unit_no,title'),
+      sb.from('attempts').select('round_no,student_no,items,answers').eq('status', 'submitted'),
+      sb.from('students').select('student_no,class_no,excluded'),
+    ]);
+    const qById = Object.fromEntries((qs || []).map((q) => [q.id, q]));
+    const stu = Object.fromEntries((st || []).map((s) => [s.student_no, s]));
+    const resp = [];   // 응답 하나 = 학생이 받은 문항 하나
+    (at || []).forEach((a) => {
+      const s = stu[a.student_no];
+      if (!s || s.excluded) return;
+      (a.items || []).forEach((it, i) => {
+        const q = qById[it.q];
+        if (!q) return;
+        const v = a.answers ? a.answers[String(i)] : undefined;
+        const chosen = v === undefined || v === null ? null : Number(v);
+        resp.push({ r: a.round_no, sno: a.student_no, cls: s.class_no, q, chosen, ok: chosen === q.answer });
+      });
+    });
+    state.ana = { resp, units: units || [], qs: qs || [] };
+  }
+  function anaAgg(list) {
+    const n = list.length, c = list.filter((x) => x.ok).length;
+    return { n, c, rate: n ? c / n : null };
+  }
+
+  async function initAnalysis() {
+    const box = $('res-ana'); box.innerHTML = '';
+    box.append(el('div', { class: 'card muted' }, '불러오는 중…'));
+    await loadAnalysis();
+    if (!state.anaRound) state.anaRound = (state.rounds[0] || {}).round_no || 1;
+    if (state.anaCls === undefined) state.anaCls = 0;
+    renderAnalysis();
+  }
+
+  function renderAnalysis() {
+    const box = $('res-ana'); box.innerHTML = '';
+    const R = state.anaRound, C = state.anaCls;
+    const all = state.ana.resp.filter((x) => x.r === R);
+    const mine = C ? all.filter((x) => x.cls === C) : all;
+    const subs = SUBTOPICS[R] || [];
+    const unitTitle = (u) => (state.ana.units.find((x) => x.round_no === R && x.unit_no === u) || {}).title || `학습 ${u}`;
+    const unitNos = [...new Set(state.ana.qs.filter((q) => q.round_no === R).map((q) => q.unit_no))].sort((a, b) => a - b);
+    const subOf = (q) => subs.find((s) => s.qs.includes(q.q_no));
+    const scopeName = C ? `${C}반` : '학년 전체';
+
+    // 고르기
+    const roundRow = el('div', { class: 'sel-row' }), clsRow = el('div', { class: 'sel-row' });
+    selRow(roundRow, state.rounds.map((r) => r.round_no), R, (n) => roundTitle(n), (n) => { state.anaRound = n; renderAnalysis(); });
+    selRow(clsRow, [0, ...classList()], C, (c) => (c ? `${c}반` : '학년 전체'), (c) => { state.anaCls = c; renderAnalysis(); });
+    const students = new Set(mine.map((x) => x.sno));
+    const tot = anaAgg(mine);
+    box.append(el('div', { class: 'card stack' },
+      el('div', { class: 'row', style: 'align-items:flex-end;flex-wrap:wrap' },
+        el('div', {}, el('label', {}, '수행평가'), roundRow),
+        el('div', {}, el('label', {}, '범위'), clsRow),
+        el('div', { class: 'spacer' }),
+        el('button', { class: 'btn', type: 'button', onclick: () => exportAnalysis() }, '엑셀로 받기')),
+      el('div', { class: 'small muted' }, `${scopeName} · 응시 학생 ${students.size}명 · 응답 ${tot.n}개 · 정답률 ${pctTxt(tot.rate)}. 정규·2차·3차 응시 가운데 점수에 쓰인 응시를 모두 넣고, 대상 아닌 학생은 뺍니다. 고르지 않은 문항은 오답(무응답)으로 셉니다. 판정: 충분 80% 이상 · 보통 60~79% · 보완 필요 60% 미만(응답 ${ANA.minGroup}개 미만은 판정하지 않음).`)));
+    if (!mine.length) { box.append(el('div', { class: 'card muted' }, '아직 제출된 응시가 없습니다.')); return; }
+
+    // 규칙 진단 문장
+    const diag = [];
+    unitNos.forEach((u) => {
+      const a = anaAgg(mine.filter((x) => x.q.unit_no === u)), lv = level(a.rate, a.n, ANA.minGroup);
+      if (lv.k !== 'bad' && lv.k !== 'warn') return;
+      const weak = subs.filter((s) => s.u === u).map((s) => ({ s, a: anaAgg(mine.filter((x) => s.qs.includes(x.q.q_no))) }))
+        .filter((x) => x.a.n >= ANA.minGroup).sort((p, q) => p.a.rate - q.a.rate)[0];
+      let line = `학습 ${u} ${unitTitle(u)} 정답률 ${pctTxt(a.rate)} → ${lv.t}.`;
+      if (weak) {
+        line += ` 가장 낮은 소주제는 '${weak.s.title}'(${weak.s.pages}쪽) ${pctTxt(weak.a.rate)}.`;
+        const worstQ = weak.s.qs.map((no) => ({ no, list: mine.filter((x) => x.q.q_no === no) })).filter((x) => x.list.length >= 3)
+          .map((x) => Object.assign(x, anaAgg(x.list))).sort((p, q) => p.rate - q.rate)[0];
+        if (worstQ) {
+          const wrong = worstQ.list.filter((x) => !x.ok && x.chosen != null), cnt = {};
+          wrong.forEach((x) => { cnt[x.chosen] = (cnt[x.chosen] || 0) + 1; });
+          const top = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0];
+          if (top) line += ` 그중 ${worstQ.no}번 문항은 정답률 ${pctTxt(worstQ.rate)}, 오답 '${worstQ.list[0].q.options[top[0]]}'을(를) ${Math.round((top[1] / worstQ.list.length) * 100)}%가 골랐습니다.`;
+        }
+      }
+      diag.push({ k: lv.k, line });
+    });
+    box.append(el('div', { class: 'card stack' }, el('h3', { style: 'margin:0' }, `진단 · ${scopeName}`),
+      diag.length ? el('ul', { style: 'margin:0;padding-left:20px;line-height:1.8' }, diag.sort((a, b) => (a.k === 'bad' ? 0 : 1) - (b.k === 'bad' ? 0 : 1)).map((d) => el('li', {}, badge(d.k, d.k === 'bad' ? '보완 필요' : '보통'), ' ', d.line)))
+        : el('div', { class: 'notice good' }, '모든 학습이 정답률 80% 이상(충분)입니다.')));
+
+    // 학습·소주제 표
+    const bar = (rate, k) => el('div', { style: 'background:var(--surface-2);border-radius:6px;height:10px;width:140px;overflow:hidden;display:inline-block;vertical-align:middle' },
+      el('div', { style: `height:100%;width:${Math.round((rate || 0) * 100)}%;background:var(--${k || 'primary'})` }));
+    const body = el('tbody');
+    unitNos.forEach((u) => {
+      const a = anaAgg(mine.filter((x) => x.q.unit_no === u)), g = anaAgg(all.filter((x) => x.q.unit_no === u)), lv = level(a.rate, a.n, ANA.minGroup);
+      body.append(el('tr', { style: 'background:var(--surface-2)' },
+        el('td', { style: 'font-weight:700' }, `학습 ${u}. ${unitTitle(u)}`), el('td', {}, ''),
+        el('td', {}, a.n), el('td', {}, bar(a.rate, lv.k), ' ', el('strong', {}, pctTxt(a.rate))),
+        C ? el('td', {}, pctTxt(g.rate)) : null, el('td', {}, lv.k ? badge(lv.k, lv.t) : el('span', { class: 'sub' }, lv.t))));
+      subs.filter((s) => s.u === u).forEach((s) => {
+        const sa = anaAgg(mine.filter((x) => s.qs.includes(x.q.q_no))), sg = anaAgg(all.filter((x) => s.qs.includes(x.q.q_no))), sl = level(sa.rate, sa.n, ANA.minGroup);
+        body.append(el('tr', {},
+          el('td', { style: 'padding-left:28px' }, `${s.code} ${s.title}`, el('div', { class: 'sub' }, `문항 ${s.qs.join(', ')}`)),
+          el('td', {}, `${s.pages}쪽`), el('td', {}, sa.n),
+          el('td', {}, bar(sa.rate, sl.k), ' ', pctTxt(sa.rate)), C ? el('td', {}, pctTxt(sg.rate)) : null,
+          el('td', {}, sl.k ? badge(sl.k, sl.t) : el('span', { class: 'sub' }, sl.t))));
+      });
+    });
+    box.append(el('div', { class: 'card stack' }, el('h3', { style: 'margin:0' }, '학습·소주제별 정답률'),
+      el('div', { class: 'table-wrap fit inner' }, el('table', { class: 'lean' },
+        el('thead', {}, el('tr', {}, el('th', {}, '학습 / 소주제'), el('th', {}, '학습모듈'), el('th', {}, '응답'), el('th', {}, `정답률 (${scopeName})`), C ? el('th', {}, '학년') : null, el('th', {}, '판정'))), body))));
+
+    // 많이 틀린 문항
+    const byQ = state.ana.qs.filter((q) => q.round_no === R).map((q) => {
+      const list = mine.filter((x) => x.q.id === q.id), a = anaAgg(list), cnt = {};
+      list.filter((x) => !x.ok).forEach((x) => { const k = x.chosen == null ? 'none' : x.chosen; cnt[k] = (cnt[k] || 0) + 1; });
+      const top = Object.entries(cnt).sort((p, r) => r[1] - p[1])[0];
+      return { q, a, top };
+    }).filter((x) => x.a.n >= 3).sort((p, r) => p.a.rate - r.a.rate).slice(0, 10);
+    box.append(el('div', { class: 'card stack' }, el('h3', { style: 'margin:0' }, '많이 틀린 문항 (정답률 낮은 10개, 응답 3개 이상)'),
+      el('div', { class: 'table-wrap fit inner' }, el('table', { class: 'lean' },
+        el('thead', {}, el('tr', {}, ['번호', '소주제', '문항', '응답', '정답률', '정답', '가장 많이 고른 오답'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, byQ.map((x) => el('tr', {},
+          el('td', {}, x.q.q_no), el('td', {}, (subOf(x.q) || {}).code || ''), el('td', { style: 'max-width:340px' }, x.q.stem, el('div', { class: 'sub' }, x.q.page || '')),
+          el('td', {}, x.a.n), el('td', {}, el('strong', {}, pctTxt(x.a.rate))),
+          el('td', {}, `${MARKS[x.q.answer]} ${x.q.options[x.q.answer]}`),
+          el('td', {}, x.top ? [x.top[0] === 'none' ? '무응답' : `${MARKS[x.top[0]]} ${x.q.options[x.top[0]]}`, el('div', { class: 'sub' }, `${Math.round((x.top[1] / x.a.n) * 100)}%가 고름`)] : '—'))))))));
+
+    // 학생별
+    const sts = [...students].sort();
+    const sBody = el('tbody', {}, sts.map((sno) => {
+      const L = mine.filter((x) => x.sno === sno), a = anaAgg(L), weak = [];
+      const cells = unitNos.map((u) => {
+        const ua = anaAgg(L.filter((x) => x.q.unit_no === u)), lv = level(ua.rate, ua.n, ANA.minStudent);
+        if (lv.k === 'bad') weak.push(`학습 ${u}`);
+        return el('td', {}, ua.n ? (lv.k ? badge(lv.k, `${ua.c}/${ua.n}`, `${pctTxt(ua.rate)} · ${lv.t}`) : el('span', { class: 'sub', title: '문항이 적어 판정하지 않음' }, `${ua.c}/${ua.n}`)) : '—');
+      });
+      return el('tr', {}, el('td', { class: 'sno' }, sno), el('td', {}, `${L[0].cls}반`), el('td', {}, `${a.c}/${a.n}`), ...cells, el('td', {}, weak.join(', ') || '—'));
+    }));
+    box.append(el('div', { class: 'card stack' }, el('h3', { style: 'margin:0' }, `학생별 · ${scopeName}`),
+      el('div', { class: 'small muted' }, `학습별 맞힌 수/받은 수. 색: 충분(80% 이상)·보통(60~79%)·보완 필요(60% 미만). 받은 문항이 ${ANA.minStudent}개 미만이면 판정하지 않습니다. 학생 한 명은 학습마다 문항이 적어 소주제까지는 판정하지 않습니다.`),
+      el('div', { class: 'table-wrap fit inner', style: 'max-height:520px' }, el('table', { class: 'lean' },
+        el('thead', {}, el('tr', {}, el('th', {}, '학번'), el('th', {}, '반'), el('th', {}, '전체'), ...unitNos.map((u) => el('th', { title: unitTitle(u) }, `학습 ${u}`)), el('th', {}, '보완 필요 학습'))), sBody))));
+  }
+
+  function exportAnalysis() {
+    const R = state.anaRound, all = state.ana.resp.filter((x) => x.r === R), subs = SUBTOPICS[R] || [];
+    const unitNos = [...new Set(state.ana.qs.filter((q) => q.round_no === R).map((q) => q.unit_no))].sort((a, b) => a - b);
+    const unitTitle = (u) => (state.ana.units.find((x) => x.round_no === R && x.unit_no === u) || {}).title || `학습 ${u}`;
+    const scopes = [[0, '학년 전체'], ...classList().map((c) => [c, `${c}반`])];
+    const s1 = [];
+    scopes.forEach(([c, name]) => {
+      const L = c ? all.filter((x) => x.cls === c) : all;
+      if (!L.length) return;
+      unitNos.forEach((u) => {
+        const a = anaAgg(L.filter((x) => x.q.unit_no === u));
+        s1.push({ 범위: name, 구분: '학습', 코드: `학습 ${u}`, 이름: unitTitle(u), 학습모듈쪽: '', 응답: a.n, 정답: a.c, 정답률: a.rate == null ? '' : Math.round(a.rate * 1000) / 10, 판정: level(a.rate, a.n, ANA.minGroup).t });
+        subs.filter((s) => s.u === u).forEach((s) => {
+          const sa = anaAgg(L.filter((x) => s.qs.includes(x.q.q_no)));
+          s1.push({ 범위: name, 구분: '소주제', 코드: s.code, 이름: s.title, 학습모듈쪽: s.pages, 응답: sa.n, 정답: sa.c, 정답률: sa.rate == null ? '' : Math.round(sa.rate * 1000) / 10, 판정: level(sa.rate, sa.n, ANA.minGroup).t });
+        });
+      });
+    });
+    const s2 = state.ana.qs.filter((q) => q.round_no === R).sort((a, b) => a.q_no - b.q_no).map((q) => {
+      const L = all.filter((x) => x.q.id === q.id), a = anaAgg(L), o = { 번호: q.q_no, 학습: q.unit_no, 소주제: ((subs.find((s) => s.qs.includes(q.q_no))) || {}).code || '', 문항: q.stem, 쪽: q.page || '', 응답: a.n, 정답률: a.rate == null ? '' : Math.round(a.rate * 1000) / 10, 정답: MARKS[q.answer] };
+      q.options.forEach((_, i) => { o[`${MARKS[i]} 고른 수`] = L.filter((x) => x.chosen === i).length; });
+      o['무응답'] = L.filter((x) => x.chosen == null).length;
+      return o;
+    });
+    const s3 = [...new Set(all.map((x) => x.sno))].sort().map((sno) => {
+      const L = all.filter((x) => x.sno === sno), a = anaAgg(L), o = { 학번: sno, 반: L[0].cls, 맞힌수: a.c, 문항수: a.n };
+      const weak = [];
+      unitNos.forEach((u) => { const ua = anaAgg(L.filter((x) => x.q.unit_no === u)), lv = level(ua.rate, ua.n, ANA.minStudent); o[`학습${u} 맞힘/받음`] = `${ua.c}/${ua.n}`; o[`학습${u} 판정`] = lv.t; if (lv.k === 'bad') weak.push(`학습 ${u}`); });
+      o['보완 필요 학습'] = weak.join(', ');
+      return o;
+    });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(s1), '학습·소주제');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(s2), '문항별');
+    const ws3 = XLSX.utils.json_to_sheet(s3);
+    s3.forEach((_, i) => { const c = ws3[XLSX.utils.encode_cell({ r: i + 1, c: 0 })]; if (c) c.t = 's'; });
+    XLSX.utils.book_append_sheet(wb, ws3, '학생별');
+    const data = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = `성취분석_${R}회_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
 
   // ---------- 결과: 회차별 상세 ----------
   async function initResults() {
